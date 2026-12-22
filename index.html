@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>林岸 · 原型切片</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="viewport" aria-label="林岸游戏舞台">
+    <div id="stage" data-phase="gate" tabindex="0">
+
+      <!-- 1. 2D 县城/旧屋背景层（assets/bg/） -->
+      <section id="layer-bg" class="stage-layer" aria-hidden="true">
+        <img id="bg-image" class="bg-media" alt="">
+        <!-- 无外部底图时的极克制室内光影与桌面回退 -->
+        <div class="bg-fallback">
+          <div class="room-wall"></div>
+          <div class="room-window-light"></div>
+          <div class="room-desk"></div>
+          <div class="desk-box-art" aria-hidden="true">
+            <div class="box-flap box-flap-left"></div>
+            <div class="box-flap box-flap-right"></div>
+            <div class="box-body">
+              <div class="box-tape"></div>
+              <div class="box-contents">
+                <div class="folded-cloth"></div>
+                <div class="relic-notebook-peek" id="scene-notebook-peek"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 角色半身动态立绘层（assets/char/，优先 .webm，回退 .png，再回退素雅长袖占位） -->
+      <section id="layer-char" class="stage-layer" data-render-mode="none" aria-label="角色立绘">
+        <div id="char-slot" class="char-slot">
+          <video id="char-video" class="char-media char-video" autoplay loop muted playsinline></video>
+          <img id="char-img" class="char-media char-img" alt="林晚棉">
+          <!-- 程序占位立绘：严格遵守长袖设定（红线第 6 条） -->
+          <div id="char-placeholder" class="char-placeholder" aria-hidden="true">
+            <svg viewBox="0 0 360 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="林晚棉半身占位立绘">
+              <defs>
+                <linearGradient id="coatGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#3c4248"/>
+                  <stop offset="100%" stop-color="#22262a"/>
+                </linearGradient>
+                <linearGradient id="hairGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#1b1e22"/>
+                  <stop offset="100%" stop-color="#101214"/>
+                </linearGradient>
+              </defs>
+              <!-- 长发后层 -->
+              <path d="M128 118 C118 175, 114 235, 122 288 L238 288 C246 235, 242 175, 232 118 Z" fill="url(#hairGrad)"/>
+              <!-- 脖颈与高领/长袖毛衣领口 -->
+              <rect x="164" y="182" width="32" height="44" rx="10" fill="#c7bdb3"/>
+              <path d="M150 214 Q180 232 210 214 L216 244 Q180 256 144 244 Z" fill="#2c3136"/>
+              <!-- 面部轮廓（微低头，克制留白，不画夸张表情） -->
+              <path d="M140 124 C140 84, 220 84, 220 124 C220 168, 202 196, 180 198 C158 196, 140 168, 140 124 Z" fill="#d3c9bf"/>
+              <!-- 刘海与侧发（自然低垂，克制留白） -->
+              <path d="M134 128 C134 76, 226 76, 226 128 C222 118, 214 114, 206 126 C198 112, 186 110, 174 124 C162 112, 148 114, 134 128 Z" fill="url(#hairGrad)"/>
+              <path d="M134 124 L126 218 L142 210 L144 134 Z" fill="url(#hairGrad)"/>
+              <path d="M226 124 L234 218 L218 210 L216 134 Z" fill="url(#hairGrad)"/>
+              <!-- 极克制眉眼线（微低垂目光） -->
+              <path d="M155 142 Q164 140 171 143" stroke="#3c3733" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+              <path d="M189 143 Q196 140 205 142" stroke="#3c3733" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+              <path d="M157 152 Q164 154 170 152" stroke="#2c2826" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+              <path d="M190 152 Q196 154 203 152" stroke="#2c2826" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+              <path d="M175 176 Q180 177 185 176" stroke="#8a7a72" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+              <!-- 长袖外套与垂落长袖（完全遮盖手臂） -->
+              <path d="M96 276 C106 238, 136 226, 152 224 L208 224 C224 226, 254 238, 264 276 L292 520 L68 520 Z" fill="url(#coatGrad)"/>
+              <!-- 长袖袖缝与微垂手部轮廓 -->
+              <path d="M126 286 L108 486" stroke="#181b1e" stroke-width="2" opacity="0.55"/>
+              <path d="M234 286 L252 486" stroke="#181b1e" stroke-width="2" opacity="0.55"/>
+              <path d="M180 246 L180 520" stroke="#1b1f23" stroke-width="1.5" opacity="0.5"/>
+              <!-- 素雅袖口 -->
+              <path d="M74 476 L112 478" stroke="#515860" stroke-width="3" opacity="0.45"/>
+              <path d="M248 478 L286 476" stroke="#515860" stroke-width="3" opacity="0.45"/>
+            </svg>
+            <span class="placeholder-tag">林晚棉 · 长袖立绘占位（支持放入 mian_idle.webm / .png）</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 场景交互热区（纸箱） -->
+      <section id="layer-hotspots" class="stage-layer">
+        <div id="hotspot-box" class="hotspot-box" role="button" tabindex="0" aria-label="翻看纸箱里的旧本子">
+          <span class="hotspot-hint">翻开箱底的旧本子</span>
+        </div>
+      </section>
+
+      <!-- 4. 特写实物层（assets/props/，清算日志 + 无按钮动作分岔） -->
+      <section id="layer-prop" class="stage-layer" aria-hidden="true">
+        <div class="prop-backdrop" id="prop-backdrop"></div>
+
+        <div class="logbook-workspace" id="logbook-workspace">
+          <!-- 日志本体（可翻页、可合上、可向下放回纸箱） -->
+          <div class="logbook" id="logbook" data-page="1" data-closing="false">
+            <!-- 左侧封皮/书脊合页区：点击即可合上放回箱子 -->
+            <div class="logbook-spine-zone" id="action-close-spine" role="button" tabindex="0" aria-label="合上本子，放回箱子">
+              <span class="edge-whisper">合上</span>
+            </div>
+
+            <!-- 纸页内容容器 -->
+            <div class="logbook-pages">
+              <!-- 第一页：一～八条 -->
+              <article class="logbook-page page-list" id="page-1" aria-label="清算日志第一页">
+                <header class="page-meta">
+                  <span class="page-mark">旧纸页</span>
+                </header>
+                <ol class="entry-list" id="logbook-entries">
+                  <!-- 由 scene_01.js 数据渲染 -->
+                </ol>
+
+                <!-- 右下微卷纸角：无按钮翻页热区 -->
+                <div class="page-corner corner-next" id="action-next-page" role="button" tabindex="0" aria-label="翻到下一页">
+                  <span class="corner-fold"></span>
+                  <span class="corner-whisper">往后翻</span>
+                </div>
+              </article>
+
+              <!-- 第二页：空白第 9 页 -->
+              <article class="logbook-page page-ninth" id="page-9" aria-label="清算日志第九页">
+                <header class="page-meta">
+                  <span class="page-mark">末页</span>
+                </header>
+
+                <div class="ninth-content" id="ninth-gaze-area">
+                  <p class="ninth-lead handwriting" id="ninth-lead-text"></p>
+                  <div class="ninth-blank-lines">
+                    <div class="blank-line">
+                      <span class="handwriting ninth-num">九、</span>
+                      <span class="tremble-stroke" id="tremble-stroke" aria-hidden="true"></span>
+                    </div>
+                    <div class="blank-line"></div>
+                    <div class="blank-line"></div>
+                    <div class="blank-line"></div>
+                  </div>
+                </div>
+
+                <!-- 左下翻回前一页 -->
+                <div class="page-corner corner-prev" id="action-prev-page" role="button" tabindex="0" aria-label="翻回上一页">
+                  <span class="corner-fold"></span>
+                  <span class="corner-whisper">翻回</span>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <!-- 下方敞开的纸箱接纳区：点击或把本子拖下来，合上放回箱子 -->
+          <div class="box-drop-zone" id="action-put-in-box" role="button" tabindex="0" aria-label="合上本子放回纸箱">
+            <div class="drop-box-rim"></div>
+            <span class="drop-box-whisper">合上，放回箱子</span>
+          </div>
+        </div>
+
+        <!-- 极淡的底部行为提示（非按钮，仅做空间动作提示） -->
+        <p class="prop-ambient-cue" id="prop-ambient-cue" aria-live="polite"></p>
+      </section>
+
+      <!-- 5. 克制对话/旁白层 -->
+      <section id="layer-dialogue" class="stage-layer" aria-live="polite">
+        <div class="dialogue-box" id="dialogue-box">
+          <p class="dialogue-speaker" id="dialogue-speaker"></p>
+          <p class="dialogue-text" id="dialogue-text"></p>
+          <span class="dialogue-advance" id="dialogue-advance" aria-hidden="true"></span>
+        </div>
+      </section>
+
+      <!-- 6. 结局黑屏 / 遗言 / 尾韵幕布层 -->
+      <section id="layer-curtain" class="stage-layer">
+        <div class="curtain-center">
+          <p id="curtain-handwriting" class="curtain-handwriting handwriting"></p>
+          <p id="curtain-caption" class="curtain-caption"></p>
+          <p id="curtain-ending-tag" class="curtain-ending-tag"></p>
+          <span id="curtain-replay" class="curtain-replay" role="button" tabindex="0">再看一遍这一场</span>
+        </div>
+      </section>
+
+      <!-- 7. 首次点击舞台解锁音频入口 -->
+      <section id="layer-gate" class="stage-layer" role="button" tabindex="0" aria-label="点击画面开始">
+        <div class="gate-inner">
+          <h1 class="gate-title">林岸</h1>
+          <p class="gate-sub">切片原型 · 结局与遗物</p>
+          <p class="gate-prompt">轻点画面进入</p>
+          <p class="gate-note">首次点击将解锁音频 · 本场无配乐</p>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <script defer src="js/scene_01.js"></script>
+  <script defer src="js/engine.js"></script>
+</body>
+</html>
