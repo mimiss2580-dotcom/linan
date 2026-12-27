@@ -173,15 +173,113 @@
           <p id="curtain-handwriting" class="curtain-handwriting handwriting"></p>
           <p id="curtain-caption" class="curtain-caption"></p>
           <p id="curtain-ending-tag" class="curtain-ending-tag"></p>
-          <span id="curtain-replay" class="curtain-replay" role="button" tabindex="0">再看一遍这一场</span>
+          <div class="curtain-actions">
+            <span id="curtain-replay" class="curtain-replay" role="button" tabindex="0">再看一遍这一场</span>
+            <span id="curtain-to-map" class="curtain-replay curtain-to-map" role="button" tabindex="0">返回县城地图</span>
+          </div>
         </div>
       </section>
+
+      <!-- 6.5 场景内低调「返回地图」入口（仅在进入场景后显示） -->
+      <button type="button" id="btn-return-map" class="btn-return-map" aria-label="返回小镇地图">
+        <span class="return-map-arrow" aria-hidden="true">←</span>
+        <span>返回地图</span>
+      </button>
+
+      <!-- 6.8 2.5D 现代中国小镇探索地图层（16:9 锁定画布，#map-world 统一承接缩放与平移） -->
+      <section id="layer-map" class="stage-layer" aria-label="县城地图" aria-hidden="true">
+        <div class="map-canvas" id="map-canvas">
+          <div class="map-world" id="map-world">
+            <!-- 1) 地图底图层：正式 16:9 手绘底图 assets/bg/town_map.png -->
+            <div id="map-bg-layer" class="map-bg-layer" aria-hidden="true">
+              <img id="map-bg-image" class="map-bg-image" src="assets/bg/town_map.png" alt="县城 2.5D 地图">
+            </div>
+
+            <!-- 2) 环境微动效层：局部多边形真实水波 / 树冠羽化轻摆 / Canvas 落叶热气淡烟 / 极淡云影 -->
+            <div id="map-ambient-layer" class="map-ambient-layer" aria-hidden="true">
+              <!-- 2a. 桥两侧水面 SVG feTurbulence + feDisplacementMap 真实水波（仅裁剪水面，不动桥栏杆与岸边） -->
+              <svg class="ambient-water-svg" viewBox="0 0 1000 562.5" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <filter id="canal-water-filter" x="-4%" y="-4%" width="108%" height="108%">
+                    <feTurbulence id="canal-water-turb" type="fractalNoise" baseFrequency="0.0175 0.0560" numOctaves="2" seed="7" result="noise"/>
+                    <feDisplacementMap in="SourceGraphic" in2="noise" scale="5.2" xChannelSelector="R" yChannelSelector="G"/>
+                  </filter>
+                  <clipPath id="canal-water-clip">
+                    <!-- 桥左下水池（严格避开桥下石墩、栏杆与驳岸） -->
+                    <polygon points="618,385 696,345 764,376 694,412"/>
+                    <!-- 桥右上斜向河道 -->
+                    <polygon points="786,291 840,266 930,221 1000,191 1000,256 932,286 855,317"/>
+                  </clipPath>
+                </defs>
+                <g clip-path="url(#canal-water-clip)">
+                  <image href="assets/bg/town_map.png" x="0" y="0" width="1000" height="562.5" preserveAspectRatio="none" filter="url(#canal-water-filter)"/>
+                </g>
+              </svg>
+
+              <!-- 2b. 局部羽化树冠随阴天微风轻摆层（由 map_ambient.js 生成，严格对齐底图） -->
+              <div id="ambient-trees-layer" class="ambient-trees-layer"></div>
+
+              <!-- 2b+. 老陈面馆暖黄室内微光与桥头/街角路灯阴天淡晕（克制冷暖对比） -->
+              <div class="ambient-lights-layer" aria-hidden="true">
+                <!-- 老陈面馆：左窗、门口玻璃、右窗与门前湿地面微弱暖黄溢光 -->
+                <span class="warm-glow warm-glow--noodle-left"></span>
+                <span class="warm-glow warm-glow--noodle-door"></span>
+                <span class="warm-glow warm-glow--noodle-right"></span>
+                <span class="warm-glow warm-glow--noodle-spill"></span>
+                <!-- 桥头与街角路灯极淡阴天微光晕 -->
+                <span class="lamp-halo lamp-halo--upper-street"></span>
+                <span class="lamp-halo lamp-halo--upper-cross"></span>
+                <span class="lamp-halo lamp-halo--oldhouse-pole"></span>
+                <span class="lamp-halo lamp-halo--bridge-head"></span>
+              </div>
+
+              <!-- 2c. 轻量 Canvas：斜向河面反光、顺风飘散的面馆热气与厂区烟囱淡烟、偶发落叶与飞鸟 -->
+              <canvas id="map-ambient-canvas" class="map-ambient-canvas"></canvas>
+
+              <!-- 2d. 极淡阴天云影缓慢明暗流动（透明度 3%–6%） -->
+              <div class="ambient-cloud-shadow"></div>
+            </div>
+
+            <!-- 3) 动态 NPC、小动物与前景遮挡层（同层按脚底 Y 坐标排序，层级位于地点标签之下） -->
+            <div id="map-actors-layer" class="map-actors-layer" aria-hidden="true"></div>
+
+            <!-- 3.5) 临时路径与锚点调试层（按键盘 D 切换显隐，16:9 等比坐标随地图缩放平移） -->
+            <svg id="map-debug-layer" class="map-debug-layer" viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true"></svg>
+
+            <!-- 4) 地点热区与图标层（独立分离，按 js/map_data.js 坐标数组动态生成） -->
+            <div id="map-nodes-layer" class="map-nodes-layer" aria-label="县城地点列表"></div>
+          </div>
+        </div>
+
+        <!-- 极简清透顶栏（固定在 #map-world 外部，不随缩放移动） -->
+        <header class="map-header" aria-label="当前区域">
+          <span class="map-title-main" id="map-title-text">县城</span>
+          <span class="map-header-sep" aria-hidden="true">·</span>
+          <span class="map-weather-tag" id="map-weather-tag">阴</span>
+        </header>
+
+        <!-- 调试模式状态指示（仅按 D 开启后显示） -->
+        <div id="map-debug-badge" class="map-debug-badge" aria-hidden="true">路径调试 · 按 D 关闭</div>
+
+        <!-- 右下角极简克制毛玻璃缩放控件（固定在 #map-world 外部） -->
+        <div class="map-zoom-controls" id="map-zoom-controls" role="group" aria-label="地图缩放控制">
+          <button type="button" id="map-zoom-in" class="map-zoom-btn" title="放大" aria-label="放大地图">+</button>
+          <button type="button" id="map-zoom-out" class="map-zoom-btn" title="缩小" aria-label="缩小地图">−</button>
+          <button type="button" id="map-zoom-reset" class="map-zoom-btn map-zoom-btn--reset" title="重置视角（1.0x）" aria-label="重置地图缩放">重置</button>
+        </div>
+
+        <!-- 未开放地点轻量提示（仅提示“暂未开放”） -->
+        <div id="map-toast" class="map-toast" role="status" aria-live="polite"></div>
+      </section>
+
+      <!-- 6.9 场景/地图平滑淡入淡出过场幕 -->
+      <div id="layer-transition" class="stage-layer" aria-hidden="true"></div>
 
       <!-- 7. 首次点击舞台解锁音频入口 -->
       <section id="layer-gate" class="stage-layer" role="button" tabindex="0" aria-label="点击画面开始">
         <div class="gate-inner">
           <h1 class="gate-title">林岸</h1>
-          <p class="gate-sub">切片原型 · 结局与遗物</p>
+          <p class="gate-sub">县城地图 · 结局与遗物原型</p>
           <p class="gate-prompt">轻点画面进入</p>
           <p class="gate-note">首次点击将解锁音频 · 本场无配乐</p>
         </div>
@@ -191,6 +289,9 @@
   </main>
 
   <script defer src="js/scene_01.js"></script>
+  <script defer src="js/map_data.js"></script>
+  <script defer src="js/map_ambient.js"></script>
+  <script defer src="js/map.js"></script>
   <script defer src="js/engine.js"></script>
 </body>
 </html>

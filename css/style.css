@@ -866,9 +866,17 @@ body {
   opacity: 1;
 }
 
+.curtain-actions {
+  margin-top: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+
 .curtain-replay {
   display: inline-block;
-  margin-top: 34px;
   font-size: 12px;
   letter-spacing: 0.22em;
   color: rgba(229, 225, 216, 0.56);
@@ -989,4 +997,1045 @@ body {
     width: 96%;
     padding: 14px 18px 16px;
   }
+}
+
+/* ============================================================
+   8. 2.5D 现代中国小镇地图模块（正式 16:9 手绘底图 · 清透毛玻璃 UI）
+   ============================================================ */
+
+#layer-map {
+  z-index: 14;
+  background: #14191e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.6s ease, visibility 0s linear 0.6s;
+}
+
+#stage[data-phase="map"] #layer-map {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.6s ease, visibility 0s linear 0s;
+}
+
+/* 16:9 锁定画布：等比铺满且不裁切任何关键建筑，底图与热区 1:1 严格对齐 */
+.map-canvas {
+  position: relative;
+  width: min(100%, calc(100vh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  background: #1c232a;
+  touch-action: none;
+}
+
+.map-canvas.is-zoomed {
+  cursor: grab;
+}
+
+.map-canvas.is-dragging,
+.map-canvas.is-dragging * {
+  cursor: grabbing !important;
+}
+
+/* 地图世界容器：统一承接 translate + scale，transform-origin 锁在左上角以精确边界夹紧 */
+.map-world {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  --map-label-inv-scale: 1;
+}
+
+/* 地图底图层与地点热区层严格分离 */
+.map-bg-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.map-bg-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* 地点热区与图标层（层级严格高于动态 NPC 与环境层，避免被遮挡） */
+.map-nodes-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+#stage[data-phase="map"] .map-nodes-layer {
+  pointer-events: auto;
+}
+
+.map-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+  font-family: var(--font-body);
+  outline: none;
+}
+
+/* 对应建筑区域的柔和悬停微亮层（无生硬方框边界） */
+.map-node-glow {
+  position: absolute;
+  inset: -6%;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(242, 247, 252, 0.24) 0%,
+    rgba(214, 228, 240, 0.11) 46%,
+    rgba(190, 208, 224, 0) 74%
+  );
+  transition: opacity 0.32s ease, transform 0.35s ease;
+  transform: scale(0.95);
+}
+
+.map-node--unlocked:hover .map-node-glow,
+.map-node--unlocked:focus-visible .map-node-glow {
+  opacity: 1;
+  transform: scale(1.03);
+}
+
+.map-node--locked:hover .map-node-glow,
+.map-node--locked:focus-visible .map-node-glow {
+  opacity: 0.62;
+  transform: scale(1.01);
+}
+
+.map-node-anchor {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transform: scale(var(--map-label-inv-scale, 1));
+  transition: transform 0.22s ease;
+}
+
+.map-node:hover .map-node-anchor,
+.map-node:focus-visible .map-node-anchor {
+  transform: translateY(-3px) scale(var(--map-label-inv-scale, 1));
+}
+
+.map-node-pin {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.map-node-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(232, 240, 246, 0.45);
+  transition: transform 0.25s ease, border-color 0.25s ease;
+}
+
+.map-node-core {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #edf3f8;
+  transition: transform 0.25s ease, background-color 0.25s ease;
+}
+
+/* 清透克制半透明毛玻璃细边框标签 */
+.map-node-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 2px;
+  background: rgba(18, 24, 30, 0.48);
+  border: 1px solid rgba(232, 240, 246, 0.3);
+  backdrop-filter: blur(8px) saturate(1.08);
+  -webkit-backdrop-filter: blur(8px) saturate(1.08);
+  box-shadow: 0 4px 14px rgba(8, 12, 16, 0.28);
+  white-space: nowrap;
+  transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.map-node-name {
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  color: rgba(242, 246, 250, 0.94);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.42);
+}
+
+.map-node-sub {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: rgba(220, 230, 238, 0.78);
+  padding-left: 6px;
+  border-left: 1px solid rgba(226, 236, 244, 0.26);
+}
+
+.map-node-status {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  padding: 1px 5px;
+  border-radius: 2px;
+}
+
+/* 已解锁状态：清透微亮 + 轻呼吸环 */
+.map-node--unlocked .map-node-ring {
+  border-color: rgba(238, 245, 250, 0.74);
+  animation: mapNodePulse 3.2s ease-in-out infinite;
+}
+
+.map-node--unlocked .map-node-core {
+  background: #f4f8fb;
+  box-shadow: 0 0 8px rgba(235, 244, 252, 0.75);
+}
+
+.map-node--unlocked .map-node-label {
+  background: rgba(20, 27, 34, 0.52);
+  border-color: rgba(235, 243, 248, 0.42);
+}
+
+.map-node--unlocked .map-node-status {
+  color: rgba(238, 245, 250, 0.92);
+  background: rgba(214, 228, 240, 0.18);
+}
+
+.map-node--unlocked:hover .map-node-label,
+.map-node--unlocked:focus-visible .map-node-label {
+  background: rgba(22, 30, 38, 0.68);
+  border-color: rgba(244, 248, 252, 0.78);
+  box-shadow: 0 8px 22px rgba(10, 16, 22, 0.42);
+}
+
+.map-node--unlocked:hover .map-node-core,
+.map-node--unlocked:focus-visible .map-node-core {
+  transform: scale(1.22);
+}
+
+/* 未开放状态：更轻、更低对比度的清透细边框 */
+.map-node--locked .map-node-anchor {
+  opacity: 0.84;
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+
+.map-node--locked .map-node-ring {
+  border-style: dashed;
+  border-color: rgba(218, 228, 236, 0.46);
+}
+
+.map-node--locked .map-node-core {
+  width: 6px;
+  height: 6px;
+  background: rgba(220, 230, 238, 0.74);
+}
+
+.map-node--locked .map-node-label {
+  background: rgba(16, 21, 27, 0.48);
+  border-color: rgba(222, 232, 240, 0.26);
+}
+
+.map-node--locked .map-node-name {
+  color: rgba(235, 241, 246, 0.88);
+}
+
+.map-node--locked .map-node-status {
+  color: rgba(212, 222, 230, 0.78);
+  background: rgba(188, 202, 214, 0.16);
+}
+
+.map-node--locked:hover .map-node-anchor,
+.map-node--locked:focus-visible .map-node-anchor {
+  opacity: 1;
+}
+
+.map-node--locked:hover .map-node-label,
+.map-node--locked:focus-visible .map-node-label {
+  background: rgba(18, 24, 30, 0.64);
+  border-color: rgba(234, 242, 248, 0.54);
+}
+
+@keyframes mapNodePulse {
+  0%, 100% { transform: scale(1); opacity: 0.72; }
+  50% { transform: scale(1.28); opacity: 0.2; }
+}
+
+/* 地图左上角清透毛玻璃顶栏 */
+.map-header {
+  position: absolute;
+  top: 18px;
+  left: 20px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 13px;
+  background: rgba(18, 24, 30, 0.42);
+  border: 1px solid rgba(226, 236, 244, 0.24);
+  border-radius: 2px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.map-title-main {
+  font-size: 13px;
+  letter-spacing: 0.24em;
+  color: rgba(240, 245, 249, 0.92);
+}
+
+.map-header-sep {
+  color: rgba(216, 226, 234, 0.45);
+}
+
+.map-weather-tag {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: rgba(216, 226, 234, 0.78);
+}
+
+/* 右下角极简克制毛玻璃缩放控制栏（固定在 #map-world 外） */
+.map-zoom-controls {
+  position: absolute;
+  right: 20px;
+  bottom: 18px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  background: rgba(18, 24, 30, 0.44);
+  border: 1px solid rgba(226, 236, 244, 0.24);
+  border-radius: 2px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(8, 12, 16, 0.26);
+  overflow: hidden;
+}
+
+.map-zoom-btn {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-right: 1px solid rgba(226, 236, 244, 0.16);
+  color: rgba(236, 242, 247, 0.88);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+}
+
+.map-zoom-btn:last-child {
+  border-right: none;
+}
+
+.map-zoom-btn--reset {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  padding: 0 10px;
+}
+
+.map-zoom-btn:hover:not(:disabled),
+.map-zoom-btn:focus-visible:not(:disabled) {
+  background: rgba(226, 236, 244, 0.14);
+  color: #f4f8fb;
+  outline: none;
+}
+
+.map-zoom-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+/* 轻量「暂未开放」提示条 */
+.map-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 26px;
+  z-index: 4;
+  transform: translate(-50%, 8px);
+  padding: 7px 18px;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: rgba(238, 244, 248, 0.92);
+  background: rgba(16, 21, 27, 0.66);
+  border: 1px solid rgba(226, 236, 244, 0.28);
+  border-radius: 2px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+.map-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* 场景内低调「返回地图」入口 */
+.btn-return-map {
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: rgba(214, 222, 228, 0.62);
+  background: rgba(13, 16, 20, 0.46);
+  border: 1px solid rgba(190, 202, 212, 0.16);
+  border-radius: 2px;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.35s ease, color 0.25s ease, border-color 0.25s ease, background-color 0.25s ease, visibility 0s linear 0.35s;
+}
+
+#stage[data-phase="opening"] .btn-return-map,
+#stage[data-phase="room"] .btn-return-map,
+#stage[data-phase="logbook"] .btn-return-map,
+#stage[data-phase="branch_end"] .btn-return-map,
+#stage[data-phase="curtain_end"] .btn-return-map {
+  opacity: 0.72;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.35s ease, color 0.25s ease, border-color 0.25s ease, background-color 0.25s ease, visibility 0s linear 0s;
+}
+
+.btn-return-map:hover,
+.btn-return-map:focus-visible {
+  opacity: 1 !important;
+  color: #edf2f5;
+  background: rgba(18, 23, 29, 0.82);
+  border-color: rgba(206, 218, 228, 0.44);
+  outline: none;
+}
+
+.return-map-arrow {
+  font-size: 12px;
+  line-height: 1;
+}
+
+/* 地图 ↔ 场景 平滑淡入淡出过场幕 */
+#layer-transition {
+  z-index: 18;
+  background: #080a0c;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.38s ease, visibility 0s linear 0.38s;
+}
+
+#layer-transition.is-active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.38s ease, visibility 0s linear 0s;
+}
+
+@media (max-width: 640px) {
+  .map-node-pin {
+    width: 14px;
+    height: 14px;
+  }
+
+  .map-node-label {
+    padding: 3px 6px;
+    gap: 4px;
+  }
+
+  .map-node-name {
+    font-size: 10px;
+    letter-spacing: 0.08em;
+  }
+
+  .map-node-sub,
+  .map-node-status {
+    display: none;
+  }
+
+  .map-toast {
+    bottom: 24px;
+  }
+}
+
+/* ============================================================
+   9. 小镇动态 NPC / 小动物层与环境微动效（零依赖纯 CSS）
+   ============================================================ */
+
+/* 环境微动效层（z-index: 2，保持整体低饱和克制感） */
+.map-ambient-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* 2a. 河面局部 SVG 水波层 */
+.ambient-water-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0.94;
+}
+
+/* 2b. 局部羽化树冠微风轻摆层 */
+.ambient-trees-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ambient-tree {
+  position: absolute;
+  overflow: hidden;
+  will-change: transform;
+  -webkit-mask-image: radial-gradient(ellipse 46% 45% at 50% 48%, #000 44%, rgba(0, 0, 0, 0.56) 72%, transparent 98%);
+  mask-image: radial-gradient(ellipse 46% 45% at 50% 48%, #000 44%, rgba(0, 0, 0, 0.56) 72%, transparent 98%);
+}
+
+.ambient-tree-img {
+  position: absolute;
+  max-width: none;
+  max-height: none;
+  display: block;
+  pointer-events: none;
+}
+
+.ambient-tree.sway-a {
+  animation: treeBreezeA 5.8s ease-in-out infinite;
+}
+
+.ambient-tree.sway-b {
+  animation: treeBreezeB 6.4s ease-in-out infinite;
+}
+
+.ambient-tree.sway-willow {
+  -webkit-mask-image: radial-gradient(ellipse 46% 46% at 52% 52%, #000 42%, rgba(0, 0, 0, 0.52) 72%, transparent 98%);
+  mask-image: radial-gradient(ellipse 46% 46% at 52% 52%, #000 42%, rgba(0, 0, 0, 0.52) 72%, transparent 98%);
+  animation: treeWillowBreeze 4.8s ease-in-out infinite;
+}
+
+/* 阴天微风：极小幅度向右下略偏的柔和摇摆，绝不剧烈晃动 */
+@keyframes treeBreezeA {
+  0%, 100% {
+    transform: skewX(0.3deg) translateX(0px);
+  }
+  42% {
+    transform: skewX(-1.55deg) translateX(1.35px);
+  }
+  74% {
+    transform: skewX(-0.55deg) translateX(0.55px);
+  }
+}
+
+@keyframes treeBreezeB {
+  0%, 100% {
+    transform: skewX(0.4deg) translateX(0px);
+  }
+  36% {
+    transform: skewX(-1.35deg) translateX(1.15px);
+  }
+  68% {
+    transform: skewX(-1.85deg) translateX(1.55px);
+  }
+}
+
+/* 河岸垂柳：顶端为支点，下部垂枝顺风轻摆 */
+@keyframes treeWillowBreeze {
+  0%, 100% {
+    transform: skewX(0.45deg) translateX(0px);
+  }
+  45% {
+    transform: skewX(-2.1deg) translateX(1.7px);
+  }
+  78% {
+    transform: skewX(-0.85deg) translateX(0.75px);
+  }
+}
+
+/* 2b+. 老陈面馆克制暖黄微光 & 桥头/街角路灯极淡阴天光晕 */
+.ambient-lights-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.warm-glow {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  mix-blend-mode: screen;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 194, 92, 0.36) 0%,
+    rgba(246, 166, 68, 0.17) 48%,
+    rgba(232, 148, 52, 0) 76%
+  );
+  animation: warmLightBreath 6.4s ease-in-out infinite;
+}
+
+.warm-glow--noodle-left {
+  left: 45.2%;
+  top: 53.8%;
+  width: 6.4%;
+  height: 5.4%;
+  animation-delay: -1.2s;
+}
+
+.warm-glow--noodle-door {
+  left: 50.6%;
+  top: 56.0%;
+  width: 6.8%;
+  height: 7.8%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 198, 96, 0.44) 0%,
+    rgba(248, 170, 72, 0.21) 50%,
+    rgba(232, 148, 52, 0) 78%
+  );
+}
+
+.warm-glow--noodle-right {
+  left: 55.6%;
+  top: 53.6%;
+  width: 5.6%;
+  height: 5.0%;
+  animation-delay: -2.8s;
+}
+
+.warm-glow--noodle-spill {
+  left: 50.4%;
+  top: 60.8%;
+  width: 11.2%;
+  height: 5.0%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(252, 190, 96, 0.22) 0%,
+    rgba(242, 168, 76, 0.08) 54%,
+    transparent 78%
+  );
+  animation-delay: -0.6s;
+}
+
+.lamp-halo {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  mix-blend-mode: screen;
+  background: radial-gradient(
+    circle at center,
+    rgba(255, 224, 158, 0.28) 0%,
+    rgba(242, 206, 138, 0.11) 46%,
+    rgba(218, 196, 146, 0) 76%
+  );
+  animation: lampHaloBreath 7.6s ease-in-out infinite;
+}
+
+.lamp-halo--upper-street {
+  left: 42.3%;
+  top: 4.8%;
+  width: 5.4%;
+  height: 9.6%;
+}
+
+.lamp-halo--upper-cross {
+  left: 28.4%;
+  top: 27.6%;
+  width: 4.8%;
+  height: 8.5%;
+  animation-delay: -2.1s;
+}
+
+.lamp-halo--oldhouse-pole {
+  left: 36.8%;
+  top: 58.6%;
+  width: 5.2%;
+  height: 9.2%;
+  animation-delay: -4.2s;
+}
+
+.lamp-halo--bridge-head {
+  left: 70.6%;
+  top: 76.2%;
+  width: 5.0%;
+  height: 8.9%;
+  animation-delay: -1.5s;
+}
+
+@keyframes warmLightBreath {
+  0%, 100% { opacity: 0.84; }
+  50% { opacity: 1; }
+}
+
+@keyframes lampHaloBreath {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 0.98; }
+}
+
+/* 2c. 轻量 Canvas 环境粒子层（落叶、飞鸟、顺风热气/淡烟、斜向河面反光） */
+.map-ambient-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* 2d. 极淡缓慢移动的阴天云影明暗层（透明度严格控制在 3%–6%） */
+.ambient-cloud-shadow {
+  position: absolute;
+  inset: -25%;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 36% 28% at 24% 30%, rgba(10, 16, 22, 0.058) 0%, transparent 72%),
+    radial-gradient(ellipse 42% 32% at 68% 58%, rgba(12, 18, 24, 0.052) 0%, transparent 74%),
+    radial-gradient(ellipse 30% 24% at 48% 24%, rgba(220, 232, 242, 0.036) 0%, transparent 70%),
+    radial-gradient(ellipse 34% 26% at 82% 28%, rgba(10, 15, 20, 0.048) 0%, transparent 72%);
+  will-change: transform, opacity;
+  animation: overcastCloudDrift 36s ease-in-out infinite alternate;
+}
+
+@keyframes overcastCloudDrift {
+  0% {
+    transform: translate(-6%, -4%) scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate(3%, 2%) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(8%, 5%) scale(1.01);
+    opacity: 0.78;
+  }
+}
+
+/* 动态 NPC 与小动物层（z-index: 3，独立层叠上下文保证绝不盖过地点标签） */
+.map-actors-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  isolation: isolate;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* 前景局部遮挡层（复用同源底图按多边形裁切，与 NPC 同层按脚底 baseY 排序避免穿模） */
+.map-occluder {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* 临时路径调试层（按 D 键切换显隐，处于 #map-world 内部同步缩放平移） */
+.map-debug-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 5;
+  pointer-events: none;
+  display: none;
+}
+
+#layer-map.is-debug-paths .map-debug-layer {
+  display: block;
+}
+
+.map-debug-badge {
+  position: absolute;
+  top: 66px;
+  left: 24px;
+  z-index: 12;
+  padding: 5px 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 92, 92, 0.42);
+  background: rgba(28, 16, 18, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: rgba(255, 198, 198, 0.94);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+#layer-map.is-debug-paths .map-debug-badge {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.map-actor {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  opacity: 1;
+  transition: opacity 0.25s ease;
+  will-change: left, top, opacity;
+}
+
+.map-actor.is-offstage {
+  opacity: 0;
+}
+
+.map-actor-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: -2px;
+  height: 14%;
+  min-height: 4px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(12, 17, 22, 0.44) 0%, rgba(12, 17, 22, 0.16) 55%, transparent 78%);
+  transform: translateX(-50%);
+  transform-origin: center center;
+  opacity: 0.92;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.map-actor-flip,
+.map-actor-lean,
+.map-actor-gait {
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transform-origin: 50% 100%;
+  will-change: transform;
+}
+
+/* 车身前倾平滑过渡（在 flip 内部，所以左右折返自动朝行驶方向前倾） */
+.map-actor-lean {
+  transition: transform 0.28s ease;
+}
+
+.map-actor-kind--vehicle[data-motion="drive"] .map-actor-lean {
+  transform: rotate(2.4deg) skewX(-1.4deg);
+}
+
+/* 1) 单图人类步行回退：快落慢起纵向轻弹 + 左右摇摆 + 脚底压伸（已有真实序列帧时关闭大摇摆） */
+.map-actor-kind--human[data-animated="single"][data-motion="walk"] .map-actor-gait {
+  animation: walkGaitHuman var(--gait-duration, 0.68s) linear infinite;
+}
+
+/* 2) 单图猫狗轻步回退：节奏更轻快的小幅摇摆与压伸 */
+.map-actor-kind--pet[data-animated="single"][data-motion="walk"] .map-actor-gait {
+  animation: walkGaitPet var(--gait-duration, 0.5s) linear infinite;
+}
+
+/* 3) 停留待机：脚底稳踩地面，极克制呼吸微伸缩（单图与序列帧共用） */
+.map-actor[data-motion="idle"] .map-actor-gait {
+  animation: idleBreathe 3.2s ease-in-out infinite;
+}
+
+/* 4) 小电驴行驶：无迈步摇摆，仅极轻微路面高频震动 */
+.map-actor-kind--vehicle[data-motion="drive"] .map-actor-gait {
+  animation: scooterRoadVib var(--gait-duration, 0.18s) linear infinite;
+}
+
+/* 脚下椭圆阴影同步：单图步态用 shadowWalkSync；真实序列帧用极克制的贴地微呼吸 */
+.map-actor-kind--human[data-animated="single"][data-motion="walk"] .map-actor-shadow,
+.map-actor-kind--pet[data-animated="single"][data-motion="walk"] .map-actor-shadow {
+  animation: shadowWalkSync var(--gait-duration, 0.68s) linear infinite;
+}
+
+.map-actor[data-animated="frames"][data-motion="walk"] .map-actor-shadow {
+  animation: shadowWalkFrames var(--gait-duration, 0.64s) ease-in-out infinite;
+}
+
+.map-actor-kind--vehicle[data-motion="drive"] .map-actor-shadow {
+  animation: shadowScooterSync var(--gait-duration, 0.18s) linear infinite;
+}
+
+/* 序列帧堆叠显示（预加载零闪烁，脚底严格对齐） */
+.map-actor-gait {
+  position: relative;
+}
+
+.map-actor-frame {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  opacity: 0;
+}
+
+.map-actor-frame--base {
+  position: relative;
+}
+
+.map-actor-frame.is-frame-active {
+  opacity: 1;
+}
+
+@keyframes walkGaitHuman {
+  /* 左脚落稳（压实脚底） */
+  0% {
+    transform: translateY(0px) rotate(-2.4deg) scaleX(1.032) scaleY(0.962);
+  }
+  /* 慢起推蹬 */
+  18% {
+    transform: translateY(-1.7px) rotate(-0.7deg) scaleX(0.992) scaleY(1.012);
+  }
+  /* 迈步最高点（轻度拉伸） */
+  34% {
+    transform: translateY(-2.7px) rotate(1.1deg) scaleX(0.978) scaleY(1.028);
+  }
+  /* 快落触地前 */
+  45% {
+    transform: translateY(-1.2px) rotate(2.1deg) scaleX(1.0) scaleY(1.002);
+  }
+  /* 右脚落稳（压实脚底） */
+  50% {
+    transform: translateY(0px) rotate(2.4deg) scaleX(1.032) scaleY(0.962);
+  }
+  68% {
+    transform: translateY(-1.7px) rotate(0.7deg) scaleX(0.992) scaleY(1.012);
+  }
+  84% {
+    transform: translateY(-2.7px) rotate(-1.1deg) scaleX(0.978) scaleY(1.028);
+  }
+  95% {
+    transform: translateY(-1.2px) rotate(-2.1deg) scaleX(1.0) scaleY(1.002);
+  }
+  100% {
+    transform: translateY(0px) rotate(-2.4deg) scaleX(1.032) scaleY(0.962);
+  }
+}
+
+@keyframes walkGaitPet {
+  0% {
+    transform: translateY(0px) rotate(-2.0deg) scaleX(1.038) scaleY(0.958);
+  }
+  33% {
+    transform: translateY(-2.1px) rotate(0.9deg) scaleX(0.978) scaleY(1.026);
+  }
+  46% {
+    transform: translateY(-0.8px) rotate(1.8deg) scaleX(1.005) scaleY(0.996);
+  }
+  50% {
+    transform: translateY(0px) rotate(2.0deg) scaleX(1.038) scaleY(0.958);
+  }
+  83% {
+    transform: translateY(-2.1px) rotate(-0.9deg) scaleX(0.978) scaleY(1.026);
+  }
+  96% {
+    transform: translateY(-0.8px) rotate(-1.8deg) scaleX(1.005) scaleY(0.996);
+  }
+  100% {
+    transform: translateY(0px) rotate(-2.0deg) scaleX(1.038) scaleY(0.958);
+  }
+}
+
+@keyframes idleBreathe {
+  0%, 100% {
+    transform: translateY(0px) scaleX(1) scaleY(1);
+  }
+  50% {
+    transform: translateY(0px) scaleX(0.992) scaleY(1.018);
+  }
+}
+
+@keyframes scooterRoadVib {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  45% {
+    transform: translateY(-0.65px) scaleY(1.004);
+  }
+  75% {
+    transform: translateY(0.25px) scaleY(0.995);
+  }
+}
+
+@keyframes shadowWalkSync {
+  0%, 50%, 100% {
+    transform: translateX(-50%) scale(1.04, 1);
+    opacity: 0.96;
+  }
+  34%, 84% {
+    transform: translateX(-50%) scale(0.82, 0.84);
+    opacity: 0.52;
+  }
+}
+
+@keyframes shadowWalkFrames {
+  0%, 50%, 100% {
+    transform: translateX(-50%) scale(1.03, 1);
+    opacity: 0.94;
+  }
+  25%, 75% {
+    transform: translateX(-50%) scale(0.92, 0.94);
+    opacity: 0.78;
+  }
+}
+
+@keyframes shadowScooterSync {
+  0%, 100% {
+    transform: translateX(-50%) scale(1, 1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: translateX(-50%) scale(0.97, 0.96);
+    opacity: 0.84;
+  }
+}
+
+.map-actor-img {
+  height: 100%;
+  width: auto;
+  display: block;
+  object-fit: contain;
+  /* 轻微融入阴天低饱和环境，避免生硬贴纸感 */
+  filter: drop-shadow(0 1px 1px rgba(14, 20, 26, 0.22));
 }

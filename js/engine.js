@@ -10,8 +10,13 @@
 (function () {
   'use strict';
 
-  // 预留：全局状态对象（后续放注意值、沉默长度、已去场景等）
-  const gameState = {};
+  // 全局状态对象（供地图解锁状态与后续注意值、沉默长度、已去场景共用）
+  const gameState = {
+    unlockedLocations: ['old_house'],
+    visitedScenes: [],
+    attention: 0,
+    silenceDuration: 0
+  };
   window.gameState = gameState;
 
   const scene = window.LINAN_SCENE_01;
@@ -54,6 +59,11 @@
     curtainCaption: document.getElementById('curtain-caption'),
     curtainEndingTag: document.getElementById('curtain-ending-tag'),
     curtainReplay: document.getElementById('curtain-replay'),
+    curtainToMap: document.getElementById('curtain-to-map'),
+
+    layerMap: document.getElementById('layer-map'),
+    layerTransition: document.getElementById('layer-transition'),
+    btnReturnMap: document.getElementById('btn-return-map'),
 
     layerGate: document.getElementById('layer-gate')
   };
@@ -410,9 +420,10 @@
     dom.ninthLeadText.textContent = scene.logbook.ninthLead;
   }
 
-  /* ---------- 运行时状态机（仅当前切片，不污染预留 gameState） ---------- */
+  /* ---------- 运行时状态机 ---------- */
   const runtime = {
-    phase: 'gate', // gate | opening | room | logbook | branch_end | curtain_end
+    phase: 'gate', // gate | map | opening | room | logbook | branch_end | curtain_end
+    isTransitioning: false,
     beatQueue: [],
     beatIndex: 0,
     onBeatsDone: null,
@@ -470,15 +481,13 @@
     renderCurrentBeat();
   }
 
-  /* ---------- 阶段 1：结局黑屏 → 遗言 → 留白 → 坠楼声 ---------- */
-  function startOpeningSequence() {
+  /* ---------- 地图阶段与平滑淡入淡出切换 ---------- */
+  function resetSceneLayers() {
     clearAllTimers();
     cancelGazeTimers();
     runtime.branchCommitted = false;
     runtime.currentPage = 1;
 
-    // 重置视觉状态
-    dom.layerGate.classList.add('is-hidden');
     dom.hotspotBox.classList.remove('is-active');
     dom.sceneNotebookPeek.classList.remove('is-taken');
     dom.logbook.dataset.page = '1';
@@ -488,13 +497,78 @@
     dom.trembleStroke.classList.remove('is-forming', 'is-committed');
     hideDialogue();
 
-    dom.curtainHandwriting.textContent = scene.opening.lastWords;
+    dom.curtainHandwriting.textContent = '';
     dom.curtainHandwriting.classList.remove('is-shown');
     dom.curtainCaption.textContent = '';
     dom.curtainCaption.classList.remove('is-shown');
     dom.curtainEndingTag.textContent = '';
     dom.curtainEndingTag.classList.remove('is-shown');
     dom.curtainReplay.classList.remove('is-shown');
+    if (dom.curtainToMap) dom.curtainToMap.classList.remove('is-shown');
+    dom.layerCurtain.classList.remove('is-visible');
+  }
+
+  function runFadeTransition(onMidpoint) {
+    if (runtime.isTransitioning) return;
+    runtime.isTransitioning = true;
+    dom.layerTransition.classList.add('is-active');
+
+    window.setTimeout(() => {
+      if (typeof onMidpoint === 'function') onMidpoint();
+      window.setTimeout(() => {
+        dom.layerTransition.classList.remove('is-active');
+        runtime.isTransitioning = false;
+      }, 80);
+    }, 380);
+  }
+
+  function enterMapScene(withFade) {
+    const showMap = () => {
+      resetSceneLayers();
+      dom.layerGate.classList.add('is-hidden');
+      if (dom.layerMap) dom.layerMap.setAttribute('aria-hidden', 'false');
+      setPhase('map');
+      if (window.LinAnMap && typeof window.LinAnMap.refresh === 'function') {
+        window.LinAnMap.refresh();
+      }
+    };
+
+    if (withFade) {
+      runFadeTransition(showMap);
+    } else {
+      showMap();
+    }
+  }
+
+  function enterLocationFromMap(loc) {
+    if (!loc || runtime.phase !== 'map' || runtime.isTransitioning) return;
+    if (loc.targetScene !== scene.id) return;
+
+    if (!gameState.visitedScenes.includes(loc.id)) {
+      gameState.visitedScenes.push(loc.id);
+    }
+
+    runFadeTransition(() => {
+      if (window.LinAnMap && typeof window.LinAnMap.stopAnimation === 'function') {
+        window.LinAnMap.stopAnimation();
+      }
+      if (dom.layerMap) dom.layerMap.setAttribute('aria-hidden', 'true');
+      startOpeningSequence();
+    });
+  }
+
+  function returnToMap() {
+    if (runtime.phase === 'gate' || runtime.phase === 'map' || runtime.isTransitioning) return;
+    enterMapScene(true);
+  }
+
+  /* ---------- 阶段 1：结局黑屏 → 遗言 → 留白 → 坠楼声 ---------- */
+  function startOpeningSequence() {
+    resetSceneLayers();
+    dom.layerGate.classList.add('is-hidden');
+    if (dom.layerMap) dom.layerMap.setAttribute('aria-hidden', 'true');
+
+    dom.curtainHandwriting.textContent = scene.opening.lastWords;
 
     setPhase('opening');
     dom.layerCurtain.classList.add('is-visible');
@@ -659,6 +733,7 @@
 
     setManagedTimeout(() => {
       dom.curtainReplay.classList.add('is-shown');
+      if (dom.curtainToMap) dom.curtainToMap.classList.add('is-shown');
     }, 1250);
   }
 
@@ -730,11 +805,11 @@
 
   /* ---------- 事件绑定 ---------- */
   function bindEvents() {
-    // 1. 首次点击舞台解锁音频并进入切片
+    // 1. 首次点击舞台解锁音频并进入 2.5D 县城地图
     const handleGateStart = () => {
       if (runtime.phase !== 'gate') return;
       AudioSystem.unlock();
-      startOpeningSequence();
+      enterMapScene(false);
     };
 
     dom.layerGate.addEventListener('click', handleGateStart);
@@ -801,7 +876,7 @@
       }
     });
 
-    // 6. 重看本场
+    // 6. 重看本场 / 返回地图
     const handleReplay = () => {
       if (runtime.phase !== 'curtain_end') return;
       startOpeningSequence();
@@ -813,6 +888,20 @@
         handleReplay();
       }
     });
+
+    if (dom.curtainToMap) {
+      dom.curtainToMap.addEventListener('click', returnToMap);
+      dom.curtainToMap.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          returnToMap();
+        }
+      });
+    }
+
+    if (dom.btnReturnMap) {
+      dom.btnReturnMap.addEventListener('click', returnToMap);
+    }
 
     bindLogbookGestures();
   }
@@ -826,6 +915,11 @@
       dom.logbook.classList.add('has-custom-paper');
     });
     loadPortraitWithFallback(scene.assets.charWebm, scene.assets.charPng);
+    if (window.LinAnMap && typeof window.LinAnMap.init === 'function') {
+      window.LinAnMap.init({
+        onEnterLocation: enterLocationFromMap
+      });
+    }
     bindEvents();
   }
 

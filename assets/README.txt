@@ -1,6 +1,7 @@
 《林岸》微型原型素材放入说明（均可选，未放入时自动启用程序回退）：
 
 1. assets/bg/
+   - town_map.png     ：2.5D 县城探索地图手绘底图（建议 1920x1080；缺失时自动启用占位底图）
    - room_relics.png  （或 .jpg / .webp）：晚棉整理遗物的旧屋桌面背景（建议 1920x1080）
 
 2. assets/char/
@@ -16,3 +17,8 @@
    - page_turn.mp3     ：翻页轻响（可选）
    - box_close.mp3     ：本子合上放回纸箱的轻响（可选）
    ※ 本场不加背景音乐。
+
+5. assets/sprites/
+   - granny.png / scooter.png / student.png / umbrella.png / cat.png / dog.png：地图动态 NPC 与小动物透明 PNG 素材
+   - walk/student_0~3 + idle、granny_0~3 + idle、umbrella_0~3 + idle、cat_0~3 + idle、dog_0~3 + idle、scooter_0~3：全员 6 角色 4 帧序列图与待机图（共 29 张，脚底/车轮基线对齐）
+
