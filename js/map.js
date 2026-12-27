@@ -18,6 +18,7 @@
   let rafId = null;
   let lastFrameTs = 0;
   let actorStates = [];
+  let townGraphAdj = null;
   let cameraBound = false;
   let debugPathsVisible = false;
   let debugKeyBound = false;
@@ -316,10 +317,176 @@
     actor.flipEl.style.transform = 'scaleX(' + actor.facing + ')';
   }
 
+  /* ---------- 安全道路节点图与最短路径寻路（Dijkstra） ---------- */
+  function buildTownGraph() {
+    const mapData = window.LINAN_MAP_DATA;
+    const graph = mapData && mapData.townGraph;
+    townGraphAdj = {};
+    if (!graph || !graph.nodes || !Array.isArray(graph.edges)) return;
+
+    Object.keys(graph.nodes).forEach((id) => {
+      townGraphAdj[id] = [];
+    });
+
+    graph.edges.forEach((pair) => {
+      if (!Array.isArray(pair) || pair.length < 2) return;
+      const a = pair[0];
+      const b = pair[1];
+      const na = graph.nodes[a];
+      const nb = graph.nodes[b];
+      if (!na || !nb) return;
+      const w = Math.hypot(nb.x - na.x, nb.y - na.y);
+      townGraphAdj[a].push({ to: b, w });
+      townGraphAdj[b].push({ to: a, w });
+    });
+  }
+
+  function getGraphNode(nodeId) {
+    const graph = window.LINAN_MAP_DATA && window.LINAN_MAP_DATA.townGraph;
+    return graph && graph.nodes ? graph.nodes[nodeId] || null : null;
+  }
+
+  function findGraphPath(startId, goalId) {
+    if (!townGraphAdj || !townGraphAdj[startId] || !townGraphAdj[goalId]) return null;
+    if (startId === goalId) return [startId];
+
+    const dist = {};
+    const prev = {};
+    const visited = {};
+    const queue = [];
+
+    Object.keys(townGraphAdj).forEach((id) => {
+      dist[id] = Infinity;
+    });
+    dist[startId] = 0;
+    queue.push(startId);
+
+    while (queue.length > 0) {
+      let bestIdx = 0;
+      for (let i = 1; i < queue.length; i += 1) {
+        if (dist[queue[i]] < dist[queue[bestIdx]]) bestIdx = i;
+      }
+      const cur = queue.splice(bestIdx, 1)[0];
+      if (visited[cur]) continue;
+      visited[cur] = true;
+      if (cur === goalId) break;
+
+      const neighbors = townGraphAdj[cur] || [];
+      for (let i = 0; i < neighbors.length; i += 1) {
+        const edge = neighbors[i];
+        const nd = dist[cur] + edge.w;
+        if (nd < dist[edge.to]) {
+          dist[edge.to] = nd;
+          prev[edge.to] = cur;
+          queue.push(edge.to);
+        }
+      }
+    }
+
+    if (!Number.isFinite(dist[goalId])) return null;
+    const out = [];
+    let p = goalId;
+    while (p) {
+      out.unshift(p);
+      p = prev[p];
+    }
+    return out;
+  }
+
+  function pickWeightedGoal(goals, currentId, prevId) {
+    if (!Array.isArray(goals) || goals.length === 0) return null;
+    let candidates = goals.filter((g) => g.node !== currentId && findGraphPath(currentId, g.node));
+    if (candidates.length === 0) return null;
+
+    // 有多个可选目的地时，尽量避免立刻原路折返到上一个出发点
+    const nonBacktrack = candidates.filter((g) => g.node !== prevId);
+    if (nonBacktrack.length > 0) {
+      candidates = nonBacktrack;
+    }
+
+    let totalW = 0;
+    candidates.forEach((g) => {
+      totalW += typeof g.weight === 'number' && g.weight > 0 ? g.weight : 1;
+    });
+    let r = Math.random() * totalW;
+    for (let i = 0; i < candidates.length; i += 1) {
+      const w = typeof candidates[i].weight === 'number' && candidates[i].weight > 0 ? candidates[i].weight : 1;
+      r -= w;
+      if (r <= 0) return candidates[i].node;
+    }
+    return candidates[candidates.length - 1].node;
+  }
+
+  function pickSpawnNode(actor) {
+    const curNode = getGraphNode(actor.hiddenAtNode);
+    // 若是从店铺/菜市场/面馆门口淡出进去的，高概率从同一扇门出来
+    if (curNode && curNode.poi === 'shop' && Math.random() < actor.reenterSameShopChance) {
+      return actor.hiddenAtNode;
+    }
+
+    const pool = Array.isArray(actor.spawnNodes) && actor.spawnNodes.length > 0
+      ? actor.spawnNodes
+      : [actor.currentNode];
+    const edgePool = pool.filter((id) => {
+      const n = getGraphNode(id);
+      return n && n.poi === 'edge';
+    });
+    const activePool = edgePool.length > 0 ? edgePool : pool;
+    const others = activePool.filter((id) => id !== actor.hiddenAtNode);
+    const pickFrom = others.length > 0 ? others : activePool;
+    return pickFrom[Math.floor(Math.random() * pickFrom.length)];
+  }
+
+  function assignGraphRoute(actor, targetNodeId) {
+    const nodeIds = findGraphPath(actor.currentNode, targetNodeId);
+    if (!nodeIds || nodeIds.length < 2) return false;
+    const pts = nodeIds.map((id) => {
+      const n = getGraphNode(id);
+      return { x: n.x, y: n.y };
+    });
+    actor.prevNode = actor.currentNode;
+    actor.goalNode = targetNodeId;
+    actor.routePoints = pts;
+    actor.routeMetrics = buildPathMetrics(pts);
+    actor.dist = 0;
+    actor.aiState = 'walking';
+    actor.el.dataset.aiState = 'walking';
+    actor.el.dataset.goal = targetNodeId;
+    return true;
+  }
+
+  function assignPetRoamTarget(actor, targetIdx) {
+    const spots = actor.roamSpots;
+    if (!Array.isArray(spots) || spots.length < 2 || targetIdx === actor.spotIndex) return false;
+    const pts = [];
+    const step = targetIdx > actor.spotIndex ? 1 : -1;
+    // 沿安全点序逐步移动，确保河边步道等长廊路径不切角撞栏杆
+    for (let i = actor.spotIndex; i !== targetIdx + step; i += step) {
+      pts.push({ x: spots[i].x, y: spots[i].y });
+    }
+    actor.targetSpotIndex = targetIdx;
+    actor.routePoints = pts;
+    actor.routeMetrics = buildPathMetrics(pts);
+    actor.dist = 0;
+    actor.aiState = 'walking';
+    actor.el.dataset.aiState = 'walking';
+    actor.el.dataset.goal = 'spot_' + targetIdx;
+    return true;
+  }
+
+  function setActorAiState(actor, aiState, goalLabel) {
+    actor.aiState = aiState;
+    actor.el.dataset.aiState = aiState;
+    if (typeof goalLabel === 'string') {
+      actor.el.dataset.goal = goalLabel;
+    }
+  }
+
   function setupActors() {
     const mapData = window.LINAN_MAP_DATA;
     if (!dom.mapActorsLayer || !mapData || !Array.isArray(mapData.actors)) return;
 
+    buildTownGraph();
     dom.mapActorsLayer.innerHTML = '';
     actorStates = [];
 
@@ -343,18 +510,24 @@
     }
 
     mapData.actors.forEach((cfg) => {
-      const loopMode = cfg.loopMode || 'pingpong';
-      const isStationary = loopMode === 'stationary';
-      if (!isStationary && (!Array.isArray(cfg.path) || cfg.path.length < 2)) return;
+      const aiMode = cfg.aiMode || cfg.loopMode || 'pingpong';
+      const isStationary = aiMode === 'stationary';
+      const isPoiGraph = aiMode === 'poi_graph';
+      const isPetRoam = aiMode === 'pet_roam';
 
-      const metrics = isStationary ? null : buildPathMetrics(cfg.path);
+      if (isPoiGraph && !getGraphNode(cfg.startNode)) return;
+      if (isPetRoam && (!Array.isArray(cfg.roamSpots) || cfg.roamSpots.length < 2)) return;
+      if (!isStationary && !isPoiGraph && !isPetRoam && (!Array.isArray(cfg.path) || cfg.path.length < 2)) return;
+
+      const metrics = (!isStationary && !isPoiGraph && !isPetRoam) ? buildPathMetrics(cfg.path) : null;
       const kind = cfg.kind || 'human';
 
       const el = document.createElement('div');
       el.className = 'map-actor map-actor--' + cfg.id + ' map-actor-kind--' + kind;
       el.dataset.actorId = cfg.id;
       el.dataset.kind = kind;
-      el.dataset.loopMode = loopMode;
+      el.dataset.loopMode = aiMode;
+      el.dataset.aiMode = aiMode;
       el.style.height = (cfg.heightPct || 5.2) + '%';
       el.style.setProperty('--gait-duration', (cfg.gaitSec || 0.68) + 's');
 
@@ -416,29 +589,66 @@
       el.appendChild(flipEl);
       dom.mapActorsLayer.appendChild(el);
 
-      const startDist = isStationary ? 0 : metrics.total * (typeof cfg.startProgress === 'number' ? cfg.startProgress : 0);
-      const initialPos = isStationary
-        ? { x: cfg.x, y: cfg.y, dx: cfg.facing || 1 }
-        : samplePath(cfg.path, metrics, startDist, 1);
       const idleFrame = typeof cfg.idleFrame === 'number' ? cfg.idleFrame : 1;
       const initialDelay = typeof cfg.initialDelay === 'number' && cfg.initialDelay > 0 ? cfg.initialDelay : 0;
+
+      let initialPos;
+      let startDist = 0;
+      const startSpotIdx = isPetRoam
+        ? Math.max(0, Math.min(cfg.roamSpots.length - 1, typeof cfg.startSpotIndex === 'number' ? cfg.startSpotIndex : 0))
+        : 0;
+
+      if (isStationary) {
+        initialPos = { x: cfg.x, y: cfg.y, dx: cfg.facing || 1 };
+      } else if (isPoiGraph) {
+        const sn = getGraphNode(cfg.startNode);
+        initialPos = { x: sn.x, y: sn.y, dx: cfg.facing || 1 };
+      } else if (isPetRoam) {
+        const sp = cfg.roamSpots[startSpotIdx];
+        initialPos = { x: sp.x, y: sp.y, dx: cfg.facing || 1 };
+      } else {
+        startDist = metrics.total * (typeof cfg.startProgress === 'number' ? cfg.startProgress : 0);
+        initialPos = samplePath(cfg.path, metrics, startDist, 1);
+      }
 
       const state = {
         id: cfg.id,
         kind,
-        loopMode,
+        aiMode,
+        loopMode: aiMode,
         path: cfg.path || null,
         metrics,
         speed: cfg.speed || 2,
-        pauseRange: cfg.pauseRange || [1.5, 3.0],
-        respawnRange: cfg.respawnRange || [2.5, 5.0],
+        pauseRange: cfg.pauseRange || [1.8, 3.6],
+        cooldownRange: cfg.cooldownRange || [5.0, 14.0],
+        respawnRange: cfg.respawnRange || [4.0, 10.0],
+        filterVariants: Array.isArray(cfg.filterVariants) ? cfg.filterVariants : null,
+        filterVariantIdx: 0,
         midStopChance: typeof cfg.midStopChance === 'number' ? cfg.midStopChance : 0.55,
         dist: startDist,
         dir: 1,
         facing: typeof cfg.facing === 'number' ? cfg.facing : (initialPos.dx < -0.001 ? -1 : 1),
-        pauseLeft: 0,
+        pauseLeft: typeof cfg.startPause === 'number' ? cfg.startPause : 0,
         respawnLeft: initialDelay,
+        cooldownLeft: initialDelay,
         lastStoppedWp: -1,
+        // poi_graph 状态
+        currentNode: cfg.startNode || null,
+        prevNode: null,
+        goalNode: null,
+        hiddenAtNode: cfg.startNode || null,
+        spawnNodes: cfg.spawnNodes || null,
+        enterHideNodes: cfg.enterHideNodes || [],
+        enterHideChance: cfg.enterHideChance || {},
+        reenterSameShopChance: typeof cfg.reenterSameShopChance === 'number' ? cfg.reenterSameShopChance : 0.78,
+        goals: cfg.goals || [],
+        routePoints: null,
+        routeMetrics: null,
+        // pet_roam 状态
+        roamSpots: cfg.roamSpots || null,
+        spotIndex: startSpotIdx,
+        targetSpotIndex: startSpotIdx,
+        aiState: 'idle',
         motion: '',
         frameEls,
         idleEl,
@@ -448,31 +658,56 @@
         walkFps: cfg.walkFps || 6.4,
         el,
         shadowEl,
-        flipEl
+        flipEl,
+        gaitEl
       };
 
       applyActorPosition(state, initialPos);
-      if (isStationary) {
+
+      if (prefersReducedMotion() || isStationary) {
         el.dataset.frame = 'idle';
+        setActorAiState(state, 'idle', isPoiGraph ? cfg.startNode : '');
         setActorMotion(state, 'idle');
-      } else if (initialDelay > 0 && loopMode === 'oneway' && !prefersReducedMotion()) {
-        // 错峰出场：初始先藏在画外，倒计时结束再顺路驶入
+      } else if (isPoiGraph) {
+        if (initialDelay > 0) {
+          el.classList.add('is-offstage');
+          setActorAiState(state, 'hidden_cooldown', '');
+          setActorMotion(state, 'idle');
+        } else if (state.pauseLeft > 0) {
+          setActorAiState(state, 'idle', cfg.startNode);
+          setActorMotion(state, 'idle');
+        } else {
+          const firstGoal = pickWeightedGoal(state.goals, state.currentNode, null);
+          if (firstGoal && assignGraphRoute(state, firstGoal)) {
+            if (hasFrames) setActorFrame(state, 0);
+            setActorMotion(state, 'walk');
+          } else {
+            setActorAiState(state, 'idle', cfg.startNode);
+            setActorMotion(state, 'idle');
+          }
+        }
+      } else if (isPetRoam) {
+        state.pauseLeft = typeof cfg.startPause === 'number' ? cfg.startPause : randomPause(state.pauseRange);
+        setActorAiState(state, 'idle', 'spot_' + startSpotIdx);
+        setActorMotion(state, 'idle');
+      } else if (initialDelay > 0 && aiMode === 'oneway') {
         el.classList.add('is-offstage');
         if (hasFrames) setActorFrame(state, 0);
-        setActorMotion(state, 'idle');
-      } else if (prefersReducedMotion()) {
+        setActorAiState(state, 'hidden_cooldown', 'edge_exit');
         setActorMotion(state, 'idle');
       } else {
         if (hasFrames) setActorFrame(state, 0);
+        setActorAiState(state, kind === 'vehicle' ? 'driving' : 'walking', 'edge_exit');
         setActorMotion(state, kind === 'vehicle' ? 'drive' : 'walk');
       }
+
       actorStates.push(state);
     });
 
     renderDebugOverlay();
   }
 
-  /* ---------- 临时路径与常驻锚点调试层（按 D 键切换） ---------- */
+  /* ---------- 临时路径与兴趣点（POI）调试层（按 D 键切换） ---------- */
   function createSvgEl(tag, attrs) {
     const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
     Object.keys(attrs).forEach((k) => el.setAttribute(k, String(attrs[k])));
@@ -489,7 +724,7 @@
     const sx = (pctX) => Number((pctX * 1.6).toFixed(3));
     const sy = (pctY) => Number((pctY * 0.9).toFixed(3));
 
-    // 1) 前景遮挡层轮廓（淡青虚线，方便核对电线杆/桥前栏杆遮挡范围）
+    // 1) 前景遮挡层轮廓（淡青虚线）
     if (Array.isArray(mapData.occluders)) {
       mapData.occluders.forEach((occ) => {
         const match = occ.clip && occ.clip.match(/polygon\(([^)]+)\)/i);
@@ -511,81 +746,133 @@
       });
     }
 
-    // 2) 所有动态 NPC 路径（细半透明红线 + 节点圆点）及常驻锚点（实心红点 + 外环）
-    if (Array.isArray(mapData.actors)) {
-      mapData.actors.forEach((cfg) => {
-        const loopMode = cfg.loopMode || 'pingpong';
-        if (loopMode === 'stationary') {
-          const cx = sx(cfg.x);
-          const cy = sy(cfg.y);
+    // 2) 安全道路节点图（townGraph.edges 细半透明红线 + 兴趣点圆环/标签）
+    const graph = mapData.townGraph;
+    if (graph && graph.nodes && Array.isArray(graph.edges)) {
+      graph.edges.forEach((pair) => {
+        const a = graph.nodes[pair[0]];
+        const b = graph.nodes[pair[1]];
+        if (!a || !b) return;
+        dom.mapDebugLayer.appendChild(createSvgEl('line', {
+          x1: sx(a.x),
+          y1: sy(a.y),
+          x2: sx(b.x),
+          y2: sy(b.y),
+          stroke: 'rgba(255, 62, 62, 0.72)',
+          'stroke-width': '0.22',
+          'stroke-linecap': 'round'
+        }));
+      });
+
+      Object.keys(graph.nodes).forEach((id) => {
+        const n = graph.nodes[id];
+        const cx = sx(n.x);
+        const cy = sy(n.y);
+        const isPoi = Boolean(n.poi);
+        const color = n.poi === 'shop'
+          ? 'rgba(255, 96, 96, 0.96)'
+          : (n.poi === 'edge' ? 'rgba(255, 168, 72, 0.95)' : (n.poi === 'view' ? 'rgba(255, 226, 118, 0.92)' : 'rgba(255, 86, 86, 0.82)'));
+
+        if (isPoi) {
           dom.mapDebugLayer.appendChild(createSvgEl('circle', {
             cx,
             cy,
-            r: '0.88',
-            fill: 'rgba(255, 56, 56, 0.2)',
-            stroke: 'rgba(255, 64, 64, 0.9)',
-            'stroke-width': '0.18'
+            r: '0.78',
+            fill: 'rgba(255, 56, 56, 0.16)',
+            stroke: color,
+            'stroke-width': '0.16'
           }));
-          dom.mapDebugLayer.appendChild(createSvgEl('circle', {
-            cx,
-            cy,
-            r: '0.32',
-            fill: 'rgba(255, 48, 48, 0.98)'
-          }));
+        }
+        dom.mapDebugLayer.appendChild(createSvgEl('circle', {
+          cx,
+          cy,
+          r: isPoi ? '0.36' : '0.26',
+          fill: color,
+          stroke: 'rgba(255, 255, 255, 0.72)',
+          'stroke-width': '0.08'
+        }));
+
+        if (isPoi) {
           const txt = createSvgEl('text', {
-            x: cx + 1.1,
-            y: cy + 0.45,
-            fill: 'rgba(255, 205, 205, 0.96)',
-            'font-size': '1.45',
-            'font-family': 'monospace',
-            stroke: 'rgba(0, 0, 0, 0.82)',
-            'stroke-width': '0.34',
+            x: Math.max(2, Math.min(144, cx + 0.95)),
+            y: Math.max(2.6, Math.min(88.5, cy - 0.55)),
+            fill: 'rgba(255, 228, 210, 0.95)',
+            'font-size': '1.28',
+            'font-family': 'sans-serif',
+            stroke: 'rgba(0, 0, 0, 0.84)',
+            'stroke-width': '0.32',
             'paint-order': 'stroke'
           });
-          txt.textContent = cfg.id;
+          txt.textContent = (n.label || id);
           dom.mapDebugLayer.appendChild(txt);
+        }
+      });
+    }
+
+    // 3) 单向小电驴车道（橙色虚线）与猫狗安全漫游点位（淡粉连线与锚点）
+    if (Array.isArray(mapData.actors)) {
+      mapData.actors.forEach((cfg) => {
+        const aiMode = cfg.aiMode || cfg.loopMode || 'pingpong';
+
+        if (aiMode === 'oneway' && Array.isArray(cfg.path) && cfg.path.length >= 2) {
+          const ptsAttr = cfg.path.map((p) => sx(p.x) + ',' + sy(p.y)).join(' ');
+          dom.mapDebugLayer.appendChild(createSvgEl('polyline', {
+            points: ptsAttr,
+            fill: 'none',
+            stroke: 'rgba(255, 118, 64, 0.78)',
+            'stroke-width': '0.22',
+            'stroke-dasharray': '1.2 0.75',
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round'
+          }));
+          cfg.path.forEach((p) => {
+            dom.mapDebugLayer.appendChild(createSvgEl('circle', {
+              cx: sx(p.x),
+              cy: sy(p.y),
+              r: '0.28',
+              fill: 'rgba(255, 120, 68, 0.88)',
+              stroke: 'rgba(255, 255, 255, 0.65)',
+              'stroke-width': '0.08'
+            }));
+          });
           return;
         }
 
-        if (!Array.isArray(cfg.path) || cfg.path.length < 2) return;
-        const ptsAttr = cfg.path.map((p) => sx(p.x) + ',' + sy(p.y)).join(' ');
-        const lineAttrs = {
-          points: ptsAttr,
-          fill: 'none',
-          stroke: loopMode === 'oneway' ? 'rgba(255, 110, 64, 0.8)' : 'rgba(255, 56, 56, 0.78)',
-          'stroke-width': '0.24',
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round'
-        };
-        if (loopMode === 'oneway') {
-          lineAttrs['stroke-dasharray'] = '1.2 0.75';
-        }
-        dom.mapDebugLayer.appendChild(createSvgEl('polyline', lineAttrs));
-
-        cfg.path.forEach((p, idx) => {
-          dom.mapDebugLayer.appendChild(createSvgEl('circle', {
-            cx: sx(p.x),
-            cy: sy(p.y),
-            r: idx === 0 ? '0.46' : '0.34',
-            fill: 'rgba(255, 62, 62, 0.9)',
-            stroke: 'rgba(255, 255, 255, 0.72)',
-            'stroke-width': '0.11'
+        if (aiMode === 'pet_roam' && Array.isArray(cfg.roamSpots) && cfg.roamSpots.length >= 2) {
+          const ptsAttr = cfg.roamSpots.map((p) => sx(p.x) + ',' + sy(p.y)).join(' ');
+          dom.mapDebugLayer.appendChild(createSvgEl('polyline', {
+            points: ptsAttr,
+            fill: 'none',
+            stroke: 'rgba(255, 132, 168, 0.78)',
+            'stroke-width': '0.2',
+            'stroke-dasharray': '0.6 0.45',
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round'
           }));
-        });
-
-        const anchorPt = cfg.path[Math.min(1, cfg.path.length - 1)];
-        const label = createSvgEl('text', {
-          x: Math.max(2, Math.min(144, sx(anchorPt.x) + 0.8)),
-          y: Math.max(2.6, Math.min(88, sy(anchorPt.y) - 0.7)),
-          fill: 'rgba(255, 210, 210, 0.94)',
-          'font-size': '1.38',
-          'font-family': 'monospace',
-          stroke: 'rgba(0, 0, 0, 0.82)',
-          'stroke-width': '0.34',
-          'paint-order': 'stroke'
-        });
-        label.textContent = cfg.id;
-        dom.mapDebugLayer.appendChild(label);
+          cfg.roamSpots.forEach((p) => {
+            dom.mapDebugLayer.appendChild(createSvgEl('circle', {
+              cx: sx(p.x),
+              cy: sy(p.y),
+              r: '0.42',
+              fill: 'rgba(255, 108, 152, 0.88)',
+              stroke: 'rgba(255, 255, 255, 0.75)',
+              'stroke-width': '0.09'
+            }));
+          });
+          const p0 = cfg.roamSpots[0];
+          const label = createSvgEl('text', {
+            x: Math.max(2, Math.min(144, sx(p0.x) + 0.85)),
+            y: Math.max(2.6, Math.min(88.5, sy(p0.y) + 1.4)),
+            fill: 'rgba(255, 206, 224, 0.94)',
+            'font-size': '1.22',
+            'font-family': 'monospace',
+            stroke: 'rgba(0, 0, 0, 0.82)',
+            'stroke-width': '0.3',
+            'paint-order': 'stroke'
+          });
+          label.textContent = cfg.id;
+          dom.mapDebugLayer.appendChild(label);
+        }
       });
     }
   }
@@ -614,11 +901,145 @@
     });
   }
 
+  function stepPoiGraphActor(actor, dt) {
+    // 1) 进店 / 离场淡出冷却期（5–15 秒）
+    if (actor.aiState === 'hidden_cooldown') {
+      actor.cooldownLeft = Math.max(0, actor.cooldownLeft - dt);
+      setActorMotion(actor, 'idle');
+      if (actor.cooldownLeft === 0) {
+        const spawnId = pickSpawnNode(actor);
+        const spawnNode = getGraphNode(spawnId);
+        if (spawnNode) {
+          actor.currentNode = spawnId;
+          actor.prevNode = null;
+          applyActorPosition(actor, { x: spawnNode.x, y: spawnNode.y, dx: actor.facing });
+        }
+        const nextGoal = pickWeightedGoal(actor.goals, actor.currentNode, actor.hiddenAtNode);
+        actor.el.classList.remove('is-offstage');
+        if (nextGoal && assignGraphRoute(actor, nextGoal)) {
+          setActorMotion(actor, 'walk');
+        } else {
+          actor.pauseLeft = randomPause(actor.pauseRange);
+          setActorAiState(actor, 'idle', actor.currentNode);
+          setActorMotion(actor, 'idle');
+        }
+      }
+      return;
+    }
+
+    // 2) 站点短暂停留（观景 / 店门口驻足）
+    if (actor.aiState === 'idle') {
+      actor.pauseLeft = Math.max(0, actor.pauseLeft - dt);
+      setActorMotion(actor, 'idle');
+      if (actor.pauseLeft === 0) {
+        const nextGoal = pickWeightedGoal(actor.goals, actor.currentNode, actor.prevNode);
+        if (nextGoal && assignGraphRoute(actor, nextGoal)) {
+          setActorMotion(actor, 'walk');
+        } else {
+          actor.pauseLeft = randomPause(actor.pauseRange);
+        }
+      }
+      return;
+    }
+
+    // 3) 沿安全道路图最短路径前往目标兴趣点
+    if (!actor.routePoints || !actor.routeMetrics) {
+      actor.pauseLeft = randomPause(actor.pauseRange);
+      setActorAiState(actor, 'idle', actor.currentNode);
+      setActorMotion(actor, 'idle');
+      return;
+    }
+
+    actor.dist += actor.speed * dt;
+    if (actor.dist >= actor.routeMetrics.total) {
+      const endPt = actor.routePoints[actor.routePoints.length - 1];
+      applyActorPosition(actor, { x: endPt.x, y: endPt.y, dx: actor.facing });
+      actor.currentNode = actor.goalNode;
+      actor.routePoints = null;
+      actor.routeMetrics = null;
+
+      // 抵达街口或店门口时按配置概率平滑淡出（进店买菜/吃面或离开街口）
+      const canHide = actor.enterHideNodes.includes(actor.currentNode);
+      const hideChance = typeof actor.enterHideChance[actor.currentNode] === 'number'
+        ? actor.enterHideChance[actor.currentNode]
+        : (canHide ? 1.0 : 0);
+
+      if (canHide && Math.random() < hideChance) {
+        actor.hiddenAtNode = actor.currentNode;
+        actor.cooldownLeft = randomPause(actor.cooldownRange);
+        actor.el.classList.add('is-offstage');
+        setActorAiState(actor, 'hidden_cooldown', actor.currentNode);
+        setActorMotion(actor, 'idle');
+      } else {
+        actor.pauseLeft = randomPause(actor.pauseRange);
+        setActorAiState(actor, 'idle', actor.currentNode);
+        setActorMotion(actor, 'idle');
+      }
+      return;
+    }
+
+    const pos = samplePath(actor.routePoints, actor.routeMetrics, actor.dist, 1);
+    if (Math.abs(pos.dx) > 0.001) {
+      actor.facing = pos.dx < 0 ? -1 : 1;
+    }
+    applyActorPosition(actor, pos);
+    setActorMotion(actor, 'walk');
+    advanceActorFrames(actor, dt);
+  }
+
+  function stepPetRoamActor(actor, dt) {
+    if (actor.aiState === 'idle') {
+      actor.pauseLeft = Math.max(0, actor.pauseLeft - dt);
+      setActorMotion(actor, 'idle');
+      if (actor.pauseLeft === 0) {
+        const candidates = [];
+        for (let i = 0; i < actor.roamSpots.length; i += 1) {
+          if (i !== actor.spotIndex) candidates.push(i);
+        }
+        const nextIdx = candidates[Math.floor(Math.random() * candidates.length)];
+        if (typeof nextIdx === 'number' && assignPetRoamTarget(actor, nextIdx)) {
+          setActorMotion(actor, 'walk');
+        } else {
+          actor.pauseLeft = randomPause(actor.pauseRange);
+        }
+      }
+      return;
+    }
+
+    if (!actor.routePoints || !actor.routeMetrics) {
+      actor.pauseLeft = randomPause(actor.pauseRange);
+      setActorAiState(actor, 'idle', 'spot_' + actor.spotIndex);
+      setActorMotion(actor, 'idle');
+      return;
+    }
+
+    actor.dist += actor.speed * dt;
+    if (actor.dist >= actor.routeMetrics.total) {
+      const endSpot = actor.roamSpots[actor.targetSpotIndex];
+      actor.spotIndex = actor.targetSpotIndex;
+      actor.routePoints = null;
+      actor.routeMetrics = null;
+      applyActorPosition(actor, { x: endSpot.x, y: endSpot.y, dx: actor.facing });
+      actor.pauseLeft = randomPause(actor.pauseRange);
+      setActorAiState(actor, 'idle', 'spot_' + actor.spotIndex);
+      setActorMotion(actor, 'idle');
+      return;
+    }
+
+    const pos = samplePath(actor.routePoints, actor.routeMetrics, actor.dist, 1);
+    if (Math.abs(pos.dx) > 0.001) {
+      actor.facing = pos.dx < 0 ? -1 : 1;
+    }
+    applyActorPosition(actor, pos);
+    setActorMotion(actor, 'walk');
+    advanceActorFrames(actor, dt);
+  }
+
   function stepActors(dt) {
     const reduced = prefersReducedMotion();
 
     actorStates.forEach((actor) => {
-      if (actor.loopMode === 'stationary') {
+      if (actor.aiMode === 'stationary') {
         setActorMotion(actor, 'idle');
         return;
       }
@@ -629,17 +1050,32 @@
         return;
       }
 
-      // 单向通行模式（如小电驴）：顺路驶出画面外后隐藏，间隔数秒再从起点重新驶入
-      if (actor.loopMode === 'oneway') {
+      if (actor.aiMode === 'poi_graph') {
+        stepPoiGraphActor(actor, dt);
+        return;
+      }
+
+      if (actor.aiMode === 'pet_roam') {
+        stepPetRoamActor(actor, dt);
+        return;
+      }
+
+      // 单向通行模式（小电驴）：严格单向驶出画面后冷却 4–10 秒，重新出场时微调车身色调模拟不同骑车人
+      if (actor.aiMode === 'oneway') {
         if (actor.respawnLeft > 0) {
           actor.respawnLeft = Math.max(0, actor.respawnLeft - dt);
           if (actor.respawnLeft === 0) {
             actor.dist = 0;
             actor.dir = 1;
+            if (actor.filterVariants && actor.filterVariants.length > 0 && actor.gaitEl) {
+              actor.filterVariantIdx = (actor.filterVariantIdx + 1 + Math.floor(Math.random() * actor.filterVariants.length)) % actor.filterVariants.length;
+              actor.gaitEl.style.filter = actor.filterVariants[actor.filterVariantIdx];
+            }
             const startPos = samplePath(actor.path, actor.metrics, 0, 1);
             actor.facing = startPos.dx < -0.001 ? -1 : 1;
             applyActorPosition(actor, startPos);
             actor.el.classList.remove('is-offstage');
+            setActorAiState(actor, 'driving', 'edge_exit');
             setActorMotion(actor, actor.kind === 'vehicle' ? 'drive' : 'walk');
           }
           return;
@@ -650,6 +1086,7 @@
           actor.dist = actor.metrics.total;
           actor.el.classList.add('is-offstage');
           actor.respawnLeft = randomPause(actor.respawnRange);
+          setActorAiState(actor, 'hidden_cooldown', 'edge_exit');
           setActorMotion(actor, 'idle');
           return;
         }
@@ -659,77 +1096,11 @@
           actor.facing = onewayPos.dx < 0 ? -1 : 1;
         }
         applyActorPosition(actor, onewayPos);
+        setActorAiState(actor, 'driving', 'edge_exit');
         setActorMotion(actor, actor.kind === 'vehicle' ? 'drive' : 'walk');
         advanceActorFrames(actor, dt);
         return;
       }
-
-      if (actor.pauseLeft > 0) {
-        actor.pauseLeft = Math.max(0, actor.pauseLeft - dt);
-        setActorMotion(actor, 'idle');
-        return;
-      }
-
-      const prevDist = actor.dist;
-      const nextDist = prevDist + actor.speed * dt * actor.dir;
-      let stoppedAtMidpoint = false;
-
-      // 检查步行 NPC / 猫狗是否经过中间节点，按概率停下来呼吸待机 1.5–3 秒
-      if (actor.kind !== 'vehicle' && actor.midStopChance > 0 && actor.metrics.cumDists.length > 2) {
-        for (let i = 1; i < actor.metrics.cumDists.length - 1; i += 1) {
-          if (i === actor.lastStoppedWp) continue;
-          const wpDist = actor.metrics.cumDists[i];
-          const crossedForward = actor.dir > 0 && prevDist < wpDist && nextDist >= wpDist;
-          const crossedBackward = actor.dir < 0 && prevDist > wpDist && nextDist <= wpDist;
-          if (crossedForward || crossedBackward) {
-            actor.lastStoppedWp = i;
-            if (Math.random() < actor.midStopChance) {
-              actor.dist = wpDist;
-              actor.pauseLeft = randomPause(actor.pauseRange);
-              const stopPos = samplePath(actor.path, actor.metrics, actor.dist, actor.dir);
-              applyActorPosition(actor, stopPos);
-              setActorMotion(actor, 'idle');
-              stoppedAtMidpoint = true;
-              break;
-            }
-          }
-        }
-      }
-
-      if (stoppedAtMidpoint) return;
-
-      actor.dist = nextDist;
-
-      if (actor.dist >= actor.metrics.total) {
-        actor.dist = actor.metrics.total;
-        actor.dir = -1;
-        actor.lastStoppedWp = -1;
-        actor.pauseLeft = randomPause(actor.pauseRange);
-        const endPos = samplePath(actor.path, actor.metrics, actor.dist, actor.dir);
-        applyActorPosition(actor, endPos);
-        setActorMotion(actor, 'idle');
-        return;
-      }
-
-      if (actor.dist <= 0) {
-        actor.dist = 0;
-        actor.dir = 1;
-        actor.lastStoppedWp = -1;
-        actor.pauseLeft = randomPause(actor.pauseRange);
-        const startPos = samplePath(actor.path, actor.metrics, actor.dist, actor.dir);
-        applyActorPosition(actor, startPos);
-        setActorMotion(actor, 'idle');
-        return;
-      }
-
-      const pos = samplePath(actor.path, actor.metrics, actor.dist, actor.dir);
-      if (Math.abs(pos.dx) > 0.001) {
-        actor.facing = pos.dx < 0 ? -1 : 1;
-      }
-
-      applyActorPosition(actor, pos);
-      setActorMotion(actor, actor.kind === 'vehicle' ? 'drive' : 'walk');
-      advanceActorFrames(actor, dt);
     });
   }
 
@@ -1016,6 +1387,18 @@
     resetCamera,
     toggleDebugPaths(force) {
       return setDebugPathsVisible(typeof force === 'boolean' ? force : !debugPathsVisible);
+    },
+    getActorStates() {
+      return actorStates.map((a) => ({
+        id: a.id,
+        aiMode: a.aiMode,
+        aiState: a.aiState,
+        goal: a.el.dataset.goal || '',
+        offstage: a.el.classList.contains('is-offstage'),
+        left: a.el.style.left,
+        top: a.el.style.top,
+        filter: a.gaitEl ? a.gaitEl.style.filter : ''
+      }));
     },
     getCameraState() {
       return {

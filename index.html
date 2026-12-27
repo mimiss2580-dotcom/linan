@@ -235,13 +235,16 @@
 
               <!-- 2c. 轻量 Canvas：斜向河面反光、顺风飘散的面馆热气与厂区烟囱淡烟、偶发落叶与飞鸟 -->
               <canvas id="map-ambient-canvas" class="map-ambient-canvas"></canvas>
-
-              <!-- 2d. 极淡阴天云影缓慢明暗流动（透明度 3%–6%） -->
-              <div class="ambient-cloud-shadow"></div>
             </div>
 
             <!-- 3) 动态 NPC、小动物与前景遮挡层（同层按脚底 Y 坐标排序，层级位于地点标签之下） -->
             <div id="map-actors-layer" class="map-actors-layer" aria-hidden="true"></div>
+
+            <!-- 3.2) 上层阴天云影与冷灰蓝空气雾罩（置于人物层之上、地点标签之下，统一人物与地面光影） -->
+            <div id="map-atmosphere-layer" class="map-atmosphere-layer" aria-hidden="true">
+              <div class="ambient-overcast-veil"></div>
+              <div class="ambient-cloud-shadow"></div>
+            </div>
 
             <!-- 3.5) 临时路径与锚点调试层（按键盘 D 切换显隐，16:9 等比坐标随地图缩放平移） -->
             <svg id="map-debug-layer" class="map-debug-layer" viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true"></svg>
