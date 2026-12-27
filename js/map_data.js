@@ -1,14 +1,12 @@
 /* ============================================================
-   《林岸》小镇地图配置数据（纯数据，与渲染解耦）
-   - bg         : 正式 2.5D 手绘 16:9 小镇地图路径
-   - locations  : 地点热区与标签坐标配置数组（16:9 画布百分比）
-   - occluders  : 前景局部遮挡层（电线杆/交通牌/石桥近侧栏杆，按 baseY 参与深度排序）
-   - townGraph  : 安全道路/人行道连通节点图与分类兴趣点（edge 街口 / shop 店门口 / view 观景点）
-   - actors     : 14 位具有差异化生活目的的小镇居民、猫狗与小电驴
-     * aiMode:
-       - 'poi_graph'  : 按兴趣点权重挑选目的地 -> 沿安全图最短路径前往 -> 到达后驻足或平滑淡出进场/离场，冷却后再出场
-       - 'pet_roam'   : 猫/狗在安全空旷点位间短距漫游，猫少走多坐（6-15s），狗更活泼（2-5s）
-       - 'oneway'     : 小电驴严格单向穿行主干道，驶出后随机冷却 4-10s 并微调车身色调重新出场
+   《林岸》小镇地图配置数据 v2（纯数据，与渲染解耦）
+   严格依据 linan_map_architecture.md：
+   - townGraph  : 三片区全连通单张安全路网（画外 edge 街口 + door 店门 + view 观景 + path + crossing 斑马线）
+   - obstacles  : 障碍物圆形排除区（启动时自动校验节点与连边，D 键可视化）
+   - occluders  : 前景遮挡层（电线杆/交通牌/石桥近侧栏杆/中屋屋角，与角色同层按 baseY 排序）
+   - population : 全局可见行人数调度（6–10 人）
+   - archetypes : 6 类角色性格默认参数
+   - actors     : 14 位小镇居民、猫狗与单向小电驴
    ============================================================ */
 
 window.LINAN_MAP_DATA = {
@@ -18,6 +16,8 @@ window.LINAN_MAP_DATA = {
     bg: 'assets/bg/town_map.png'
   },
   lockedHint: '暂未开放',
+
+  // 4 个核心地点热区与标签（16:9 画布百分比）
   locations: [
     {
       id: 'old_house',
@@ -61,7 +61,17 @@ window.LINAN_MAP_DATA = {
     }
   ],
 
-  // 前景局部遮挡层（复用同源底图按多边形裁切，在 #map-actors-layer 内按 baseY 参与深度排序）
+  // 全局可见行人调度（不含猫狗与小电驴）
+  population: {
+    minVisiblePedestrians: 6,
+    maxVisiblePedestrians: 10,
+    obstacleClearance: 0.75,
+    laneOffsetPct: 0.35,
+    crossingYieldDistPct: 14.5,
+    scooterMinHeadwaySec: 3.2
+  },
+
+  // 前景局部遮挡层（复用同源底图按多边形裁切，与 NPC 同层按脚底 baseY 排序）
   occluders: [
     {
       id: 'oldhouse-pole',
@@ -82,6 +92,12 @@ window.LINAN_MAP_DATA = {
       clip: 'polygon(27.9% 25.0%, 29.1% 25.0%, 29.1% 49.2%, 27.9% 49.2%)'
     },
     {
+      id: 'midhouse-roof-corner',
+      name: '街角民居屋檐',
+      baseY: 34.5,
+      clip: 'polygon(30.6% 29.8%, 35.3% 21.6%, 41.2% 24.8%, 36.4% 33.4%)'
+    },
+    {
       id: 'bridge-front-rail',
       name: '石桥近侧栏杆',
       baseY: 65.2,
@@ -95,54 +111,89 @@ window.LINAN_MAP_DATA = {
     }
   ],
 
-  // 安全道路与人行道连通节点图（所有点位与连线均严格避开电线杆、桌椅、花盆、自行车、消防栓与墙角）
+  // 障碍物圆形排除区（r 单位为画布宽度百分比；启动时自动校验路网节点与边不穿越排除圆）
+  obstacles: [
+    { id: 'pole_oldhouse',  x: 36.8, y: 83.5, r: 0.9, kind: 'pole' },
+    { id: 'sign_oldhouse',  x: 39.6, y: 80.8, r: 0.7, kind: 'sign' },
+    { id: 'pole_upper',     x: 28.5, y: 49.2, r: 0.9, kind: 'pole' },
+    { id: 'pole_bridge',    x: 70.6, y: 87.5, r: 0.7, kind: 'pole' },
+    { id: 'hydrant_noodle', x: 53.3, y: 67.4, r: 0.8, kind: 'hydrant' },
+    { id: 'table_noodle_l', x: 44.6, y: 58.6, r: 2.0, kind: 'table' },
+    { id: 'table_noodle_r', x: 57.3, y: 58.4, r: 1.9, kind: 'table' },
+    { id: 'tree_noodle_l',  x: 39.8, y: 57.5, r: 1.0, kind: 'trunk' },
+    { id: 'tree_noodle_r',  x: 61.4, y: 58.6, r: 1.0, kind: 'trunk' },
+    { id: 'pots_oldhouse',  x: 32.0, y: 83.8, r: 1.5, kind: 'flowerpot' },
+    { id: 'bikes_oldhouse', x: 20.5, y: 92.2, r: 2.2, kind: 'bike' },
+    { id: 'bike_market_a',  x: 72.8, y: 92.0, r: 1.7, kind: 'bike' },
+    { id: 'bike_market_b',  x: 87.6, y: 95.2, r: 1.7, kind: 'bike' }
+  ],
+
+  // 统一全连通安全路网（三片区通过斑马线与桥前平地连成一张网，全部 edge 位于画外）
   townGraph: {
     nodes: {
-      /* === 片区 A：北街 — 老厂区外街 — 石桥 — 河岸步道 — 菜市场侧口 === */
-      edge_north:     { x: 48.5, y: 14.8, poi: 'edge', label: '北街口' },
-      north_jct:      { x: 43.8, y: 18.5 },
-      north_west:     { x: 39.0, y: 22.0, poi: 'view', label: '上街口' },
-      factory_nw:     { x: 47.2, y: 26.8 },
-      factory_gate:   { x: 55.8, y: 33.4, poi: 'shop', label: '老厂区门口' },
-      factory_se:     { x: 64.2, y: 39.2 },
-      bridge_west:    { x: 69.5, y: 44.8 },
-      bridge_mouth_w: { x: 70.0, y: 50.8, poi: 'view', label: '西桥头' },
-      bridge_mid:     { x: 77.0, y: 55.2, poi: 'view', label: '石桥中段' },
-      bridge_mouth_e: { x: 84.0, y: 59.6 },
-      bridge_plaza:   { x: 88.5, y: 62.0, poi: 'view', label: '东桥头' },
-      market_side:    { x: 86.8, y: 63.8, poi: 'shop', label: '菜市场侧口' },
-      river_sw:       { x: 73.5, y: 46.5, poi: 'view', label: '河边步道口' },
-      river_mid:      { x: 80.5, y: 40.5, poi: 'view', label: '河岸石阶旁' },
-      river_ne:       { x: 88.5, y: 34.0 },
-      edge_river_ne:  { x: 95.5, y: 28.2, poi: 'edge', label: '东北河岸' },
+      /* --- 片区 C：西北街巷人行道 --- */
+      edge_nw:          { x: -3.5,  y: 21.8, type: 'edge', label: '西北街口' },
+      nw_mid:           { x: 11.5,  y: 33.5, type: 'path' },
+      nw_corner:        { x: 18.5,  y: 38.0, type: 'view', label: '西北街角', slots: 2 },
+      nw_east:          { x: 23.5,  y: 35.8, type: 'path' },
+      nw_alley_w:       { x: 28.0,  y: 31.8, type: 'path' },
+      nw_alley_e:       { x: 34.0,  y: 26.2, type: 'path' },
 
-      /* === 片区 B：西南街口 — 旧屋外 — 十字路口 — 老陈面馆 — 菜市场前 — 东南街口 === */
-      edge_sw:        { x: 24.5, y: 98.5, poi: 'edge', label: '西南街口' },
-      oldhouse_gate:  { x: 36.0, y: 91.0, poi: 'shop', label: '旧屋外街口' },
-      cross_sw:       { x: 44.5, y: 84.5 },
-      cross_mid:      { x: 49.5, y: 78.5 },
-      cross_nw:       { x: 44.5, y: 69.2 },
-      noodle_west:    { x: 47.4, y: 65.6 },
-      noodle_door:    { x: 51.0, y: 65.8, poi: 'shop', label: '老陈面馆门口' },
-      noodle_east:    { x: 55.0, y: 63.8 },
-      noodle_canal:   { x: 58.6, y: 61.8, poi: 'view', label: '面馆河栏旁' },
-      cross_east:     { x: 57.2, y: 76.8 },
-      cross_se:       { x: 63.8, y: 82.5 },
-      market_road:    { x: 67.8, y: 92.6 },
-      market_bypass:  { x: 73.2, y: 97.2 },
-      market_door:    { x: 76.4, y: 92.6, poi: 'shop', label: '菜市场门口' },
-      edge_se:        { x: 74.2, y: 99.8, poi: 'edge', label: '东南街口' },
+      /* --- 片区 A：北街 — 老厂区 — 石桥 — 河岸步道 — 菜市场侧口 --- */
+      edge_north:       { x: 64.5,  y: -3.0, type: 'edge', label: '北街口' },
+      north_far:        { x: 56.0,  y: 7.2,  type: 'path' },
+      north_top:        { x: 48.5,  y: 14.8, type: 'path' },
+      north_jct:        { x: 43.8,  y: 18.5, type: 'path' },
+      north_west:       { x: 39.0,  y: 22.0, type: 'view', label: '上街口', slots: 2 },
+      factory_nw:       { x: 47.2,  y: 26.8, type: 'path' },
+      factory_gate:     { x: 55.8,  y: 33.4, type: 'door', label: '老厂区门口', doorDir: { x: 0.6, y: -0.8 }, slots: 2 },
+      factory_se:       { x: 64.2,  y: 39.2, type: 'path' },
+      bridge_west:      { x: 69.5,  y: 44.8, type: 'path' },
+      bridge_mouth_w:   { x: 70.0,  y: 50.8, type: 'view', label: '西桥头', slots: 2 },
+      bridge_mid:       { x: 77.0,  y: 55.2, type: 'view', label: '石桥中段', slots: 2 },
+      bridge_mouth_e:   { x: 84.0,  y: 59.6, type: 'path' },
+      bridge_plaza:     { x: 88.5,  y: 62.0, type: 'view', label: '东桥头', slots: 2 },
+      market_side:      { x: 86.8,  y: 63.8, type: 'door', label: '菜市场侧口', doorDir: { x: -0.4, y: 0.9 }, slots: 2 },
+      river_sw:         { x: 73.5,  y: 46.5, type: 'view', label: '河边步道口', slots: 2 },
+      river_mid:        { x: 80.5,  y: 40.5, type: 'view', label: '河岸石阶旁', slots: 2 },
+      river_ne:         { x: 88.5,  y: 34.0, type: 'path' },
+      edge_river_ne:    { x: 103.5, y: 21.8, type: 'edge', label: '东北河岸' },
 
-      /* === 片区 C：西北街巷人行道 === */
-      edge_nw:        { x: -2.0, y: 22.8, poi: 'edge', label: '西北街口' },
-      nw_mid:         { x: 11.5, y: 33.5 },
-      nw_corner:      { x: 18.5, y: 38.0, poi: 'view', label: '西北街角' },
-      nw_east:        { x: 23.5, y: 35.8, poi: 'view', label: '巷口树下' }
+      /* --- 桥前空地连通廊道（连接面馆河栏旁 ↔ 西桥头，绕开右树树干） --- */
+      noodle_tree_pass: { x: 62.4,  y: 61.5, type: 'path' },
+      bridge_plaza_w:   { x: 65.6,  y: 56.6, type: 'path' },
+
+      /* --- 片区 B：西南街口 — 旧屋外 — 斑马线 — 老陈面馆 — 菜市场前 — 东南街口 --- */
+      edge_sw:          { x: 21.5,  y: 103.5, type: 'edge', label: '西南街口' },
+      oldhouse_gate:    { x: 36.0,  y: 91.0,  type: 'door', label: '旧屋外街口', doorDir: { x: -0.7, y: -0.7 }, slots: 2 },
+      cross_sw:         { x: 44.5,  y: 84.5,  type: 'path' },
+      cross_mid:        { x: 49.5,  y: 78.5,  type: 'crossing', label: '南斑马线口' },
+      cross_nw:         { x: 44.5,  y: 69.2,  type: 'crossing', label: '面馆斑马线口' },
+      noodle_west:      { x: 47.4,  y: 65.6,  type: 'path' },
+      noodle_door:      { x: 51.0,  y: 65.4,  type: 'door', label: '老陈面馆门口', doorDir: { x: 0, y: -1 }, slots: 2 },
+      noodle_east:      { x: 55.2,  y: 63.8,  type: 'path' },
+      noodle_canal:     { x: 58.6,  y: 61.8,  type: 'view', label: '面馆河栏旁', slots: 2 },
+      cross_east:       { x: 57.2,  y: 76.8,  type: 'crossing', label: '东斑马线口' },
+      cross_se:         { x: 63.8,  y: 82.5,  type: 'crossing', label: '市场斑马线口' },
+      market_road:      { x: 67.8,  y: 92.6,  type: 'path' },
+      market_bypass:    { x: 73.2,  y: 97.2,  type: 'path' },
+      market_door:      { x: 76.4,  y: 92.6,  type: 'door', label: '菜市场门口', doorDir: { x: 0.4, y: -0.9 }, slots: 2 },
+      edge_se:          { x: 78.5,  y: 103.5, type: 'edge', label: '东南街口' }
     },
 
     edges: [
+      // 片区 C + 连接片区 A（经屋檐后方安全街道）
+      ['edge_nw', 'nw_mid'],
+      ['nw_mid', 'nw_corner'],
+      ['nw_corner', 'nw_east'],
+      ['nw_east', 'nw_alley_w'],
+      ['nw_alley_w', 'nw_alley_e'],
+      ['nw_alley_e', 'north_west'],
+
       // 片区 A
-      ['edge_north', 'north_jct'],
+      ['edge_north', 'north_far'],
+      ['north_far', 'north_top'],
+      ['north_top', 'north_jct'],
       ['north_jct', 'north_west'],
       ['north_jct', 'factory_nw'],
       ['factory_nw', 'factory_gate'],
@@ -158,37 +209,79 @@ window.LINAN_MAP_DATA = {
       ['river_mid', 'river_ne'],
       ['river_ne', 'edge_river_ne'],
 
-      // 片区 B
+      // 片区 A ↔ 片区 B 连通廊道
+      ['noodle_canal', 'noodle_tree_pass'],
+      ['noodle_tree_pass', 'bridge_plaza_w'],
+      ['bridge_plaza_w', 'bridge_mouth_w'],
+
+      // 片区 B（含 2 条横穿主干道的斑马线让车边）
       ['edge_sw', 'oldhouse_gate'],
       ['oldhouse_gate', 'cross_sw'],
       ['cross_sw', 'cross_mid'],
-      ['cross_mid', 'cross_nw'],
+      ['cross_mid', 'cross_nw', { crossing: true }],
       ['cross_nw', 'noodle_west'],
       ['noodle_west', 'noodle_door'],
       ['noodle_door', 'noodle_east'],
       ['noodle_east', 'noodle_canal'],
       ['cross_mid', 'cross_east'],
-      ['cross_east', 'cross_se'],
+      ['cross_east', 'cross_se', { crossing: true }],
       ['cross_se', 'market_road'],
       ['market_road', 'market_bypass'],
       ['market_bypass', 'market_door'],
-      ['market_bypass', 'edge_se'],
-
-      // 片区 C
-      ['edge_nw', 'nw_mid'],
-      ['nw_mid', 'nw_corner'],
-      ['nw_corner', 'nw_east']
+      ['market_bypass', 'edge_se']
     ]
   },
 
-  // 全镇 14 位活跃角色（POI 随机出行居民 + 猫狗差异化习性 + 单向错峰小电驴）
+  // 6 类角色性格预设（个体配置可按需覆盖）
+  archetypes: {
+    student: {
+      kind: 'human',
+      aiMode: 'poi_graph',
+      pauseRange: [1.6, 3.6],
+      insideRange: [5.5, 12.0],
+      cooldownRange: [5.0, 14.0],
+      reenterSameDoorChance: 0.78
+    },
+    umbrella: {
+      kind: 'human',
+      aiMode: 'poi_graph',
+      pauseRange: [1.8, 3.8],
+      insideRange: [6.0, 13.0],
+      cooldownRange: [6.0, 15.0],
+      reenterSameDoorChance: 0.75
+    },
+    granny: {
+      kind: 'human',
+      aiMode: 'poi_graph',
+      pauseRange: [2.2, 5.2],
+      insideRange: [6.0, 13.5],
+      cooldownRange: [5.5, 13.5],
+      reenterSameDoorChance: 0.85
+    },
+    scooter: {
+      kind: 'vehicle',
+      aiMode: 'oneway',
+      respawnRange: [4.2, 10.0]
+    },
+    cat: {
+      kind: 'pet',
+      aiMode: 'pet_roam',
+      pauseRange: [6.0, 15.0]
+    },
+    dog: {
+      kind: 'pet',
+      aiMode: 'pet_roam',
+      pauseRange: [2.0, 5.0]
+    }
+  },
+
+  // 全镇 14 位活跃角色（保留压低后的阴天低饱和滤镜，确保零贴纸感）
   actors: [
-    /* ---------- 1. 严格单向穿行主干道的 2 辆错峰小电驴（每次重新出场微调车身色调） ---------- */
+    /* ---------- 1. 单向穿行主干道的 2 辆错峰小电驴 ---------- */
     {
       id: 'scooter',
       name: '骑电驴路人甲',
-      kind: 'vehicle',
-      aiMode: 'oneway',
+      archetype: 'scooter',
       sprite: 'assets/sprites/walk/scooter_0.png',
       frames: [
         'assets/sprites/walk/scooter_0.png',
@@ -224,8 +317,7 @@ window.LINAN_MAP_DATA = {
     {
       id: 'scooter_2',
       name: '骑电驴路人乙',
-      kind: 'vehicle',
-      aiMode: 'oneway',
+      archetype: 'scooter',
       sprite: 'assets/sprites/walk/scooter_0.png',
       frames: [
         'assets/sprites/walk/scooter_0.png',
@@ -260,12 +352,11 @@ window.LINAN_MAP_DATA = {
       ]
     },
 
-    /* ---------- 2. 提菜篮大妈：偏向菜市场、桥头与街口，进菜市场会短暂淡出买菜 ---------- */
+    /* ---------- 2. 提菜篮大妈 ×3 ---------- */
     {
       id: 'granny',
       name: '桥头买菜大妈',
-      kind: 'human',
-      aiMode: 'poi_graph',
+      archetype: 'granny',
       sprite: 'assets/sprites/walk/granny_idle.png',
       idleSprite: 'assets/sprites/walk/granny_idle.png',
       frames: [
@@ -281,17 +372,13 @@ window.LINAN_MAP_DATA = {
       gaitSec: 0.67,
       shadowW: 0.56,
       startNode: 'bridge_mid',
-      spawnNodes: ['market_side', 'edge_north', 'edge_river_ne'],
-      enterHideNodes: ['market_side', 'edge_north', 'edge_river_ne'],
-      enterHideChance: { market_side: 0.85, edge_north: 1.0, edge_river_ne: 1.0 },
-      reenterSameShopChance: 0.82,
-      cooldownRange: [6.0, 13.0],
-      pauseRange: [2.2, 4.4],
+      spawnNodes: ['market_side', 'edge_north', 'edge_river_ne', 'edge_se'],
+      enterChance: { market_side: 0.85, market_door: 0.82, noodle_door: 0.45 },
       goals: [
         { node: 'market_side', weight: 4 },
         { node: 'bridge_plaza', weight: 2 },
         { node: 'bridge_mouth_w', weight: 2 },
-        { node: 'river_sw', weight: 1 },
+        { node: 'noodle_door', weight: 1 },
         { node: 'edge_north', weight: 2 },
         { node: 'edge_river_ne', weight: 1 }
       ]
@@ -299,8 +386,7 @@ window.LINAN_MAP_DATA = {
     {
       id: 'granny_market_idle',
       name: '菜市场门口买菜大妈',
-      kind: 'human',
-      aiMode: 'poi_graph',
+      archetype: 'granny',
       sprite: 'assets/sprites/walk/granny_idle.png',
       idleSprite: 'assets/sprites/walk/granny_idle.png',
       frames: [
@@ -317,26 +403,21 @@ window.LINAN_MAP_DATA = {
       shadowW: 0.55,
       filter: 'hue-rotate(16deg) saturate(0.84) brightness(0.96)',
       startNode: 'market_door',
-      startPause: 4.5,
+      startPause: 4.0,
       spawnNodes: ['market_door', 'edge_se', 'edge_sw'],
-      enterHideNodes: ['market_door', 'edge_se', 'edge_sw', 'noodle_door'],
-      enterHideChance: { market_door: 0.82, edge_se: 1.0, edge_sw: 1.0, noodle_door: 0.5 },
-      reenterSameShopChance: 0.85,
-      cooldownRange: [5.5, 13.5],
-      pauseRange: [2.4, 5.2],
+      enterChance: { market_door: 0.85, noodle_door: 0.5, market_side: 0.75 },
       goals: [
         { node: 'market_door', weight: 4 },
         { node: 'edge_se', weight: 2 },
         { node: 'edge_sw', weight: 2 },
-        { node: 'oldhouse_gate', weight: 1 },
-        { node: 'noodle_door', weight: 1 }
+        { node: 'noodle_door', weight: 2 },
+        { node: 'bridge_mouth_w', weight: 1 }
       ]
     },
     {
       id: 'granny_north',
-      name: '左上街巷大妈',
-      kind: 'human',
-      aiMode: 'poi_graph',
+      name: '西北街巷大妈',
+      archetype: 'granny',
       sprite: 'assets/sprites/walk/granny_idle.png',
       idleSprite: 'assets/sprites/walk/granny_idle.png',
       frames: [
@@ -353,24 +434,22 @@ window.LINAN_MAP_DATA = {
       shadowW: 0.54,
       filter: 'hue-rotate(-18deg) saturate(0.78) brightness(0.95)',
       startNode: 'nw_corner',
-      spawnNodes: ['edge_nw'],
-      enterHideNodes: ['edge_nw'],
-      enterHideChance: { edge_nw: 1.0 },
-      cooldownRange: [6.0, 14.0],
-      pauseRange: [2.2, 4.5],
+      spawnNodes: ['edge_nw', 'edge_north'],
+      enterChance: { market_side: 0.8, factory_gate: 0.35 },
       goals: [
         { node: 'edge_nw', weight: 3 },
         { node: 'nw_corner', weight: 2 },
-        { node: 'nw_east', weight: 2 }
+        { node: 'north_west', weight: 2 },
+        { node: 'edge_north', weight: 2 },
+        { node: 'bridge_mouth_w', weight: 1 }
       ]
     },
 
-    /* ---------- 3. 学生：以穿街过巷或去面馆门口停一下为主，尽量从街口边缘进出 ---------- */
+    /* ---------- 3. 学生 ×3（压低饱和度 0.62–0.66、对比度 0.82） ---------- */
     {
       id: 'student',
-      name: '去面馆的学生',
-      kind: 'human',
-      aiMode: 'poi_graph',
+      name: '面馆街口学生',
+      archetype: 'student',
       sprite: 'assets/sprites/walk/student_idle.png',
       idleSprite: 'assets/sprites/walk/student_idle.png',
       frames: [
@@ -388,24 +467,20 @@ window.LINAN_MAP_DATA = {
       filter: 'saturate(0.66) contrast(0.82) brightness(0.94)',
       startNode: 'noodle_door',
       startPause: 2.2,
-      spawnNodes: ['edge_sw', 'edge_se', 'noodle_door'],
-      enterHideNodes: ['edge_sw', 'edge_se', 'noodle_door'],
-      enterHideChance: { edge_sw: 1.0, edge_se: 1.0, noodle_door: 0.62 },
-      reenterSameShopChance: 0.78,
-      cooldownRange: [5.5, 14.0],
-      pauseRange: [1.8, 3.6],
+      spawnNodes: ['edge_sw', 'edge_se', 'edge_north', 'noodle_door'],
+      enterChance: { noodle_door: 0.62, factory_gate: 0.3 },
       goals: [
         { node: 'edge_sw', weight: 3 },
         { node: 'edge_se', weight: 3 },
         { node: 'noodle_door', weight: 3 },
-        { node: 'noodle_canal', weight: 1 }
+        { node: 'bridge_mid', weight: 2 },
+        { node: 'edge_north', weight: 2 }
       ]
     },
     {
       id: 'student_south',
       name: '穿街学生',
-      kind: 'human',
-      aiMode: 'poi_graph',
+      archetype: 'student',
       sprite: 'assets/sprites/walk/student_idle.png',
       idleSprite: 'assets/sprites/walk/student_idle.png',
       frames: [
@@ -422,24 +497,20 @@ window.LINAN_MAP_DATA = {
       shadowW: 0.52,
       filter: 'hue-rotate(12deg) saturate(0.64) contrast(0.82) brightness(0.92)',
       startNode: 'cross_sw',
-      spawnNodes: ['edge_sw', 'edge_se'],
-      enterHideNodes: ['edge_sw', 'edge_se', 'noodle_door'],
-      enterHideChance: { edge_sw: 1.0, edge_se: 1.0, noodle_door: 0.5 },
-      reenterSameShopChance: 0.72,
-      cooldownRange: [5.0, 13.5],
-      pauseRange: [1.6, 3.2],
+      spawnNodes: ['edge_sw', 'edge_se', 'edge_river_ne'],
+      enterChance: { noodle_door: 0.55, oldhouse_gate: 0.25 },
       goals: [
         { node: 'edge_se', weight: 4 },
         { node: 'edge_sw', weight: 4 },
         { node: 'noodle_door', weight: 2 },
-        { node: 'oldhouse_gate', weight: 1 }
+        { node: 'bridge_mouth_w', weight: 2 },
+        { node: 'edge_river_ne', weight: 2 }
       ]
     },
     {
       id: 'student_factory',
       name: '厂区外街学生',
-      kind: 'human',
-      aiMode: 'poi_graph',
+      archetype: 'student',
       sprite: 'assets/sprites/walk/student_idle.png',
       idleSprite: 'assets/sprites/walk/student_idle.png',
       frames: [
@@ -456,26 +527,22 @@ window.LINAN_MAP_DATA = {
       shadowW: 0.55,
       filter: 'hue-rotate(-14deg) saturate(0.62) contrast(0.82) brightness(0.95)',
       startNode: 'factory_gate',
-      spawnNodes: ['edge_north', 'edge_river_ne', 'factory_gate'],
-      enterHideNodes: ['edge_north', 'edge_river_ne', 'factory_gate'],
-      enterHideChance: { edge_north: 1.0, edge_river_ne: 1.0, factory_gate: 0.55 },
-      reenterSameShopChance: 0.75,
-      cooldownRange: [5.5, 14.5],
-      pauseRange: [1.8, 3.4],
+      spawnNodes: ['edge_north', 'edge_river_ne', 'edge_nw'],
+      enterChance: { factory_gate: 0.5, noodle_door: 0.55 },
       goals: [
-        { node: 'edge_north', weight: 4 },
+        { node: 'edge_north', weight: 3 },
         { node: 'edge_river_ne', weight: 3 },
-        { node: 'bridge_mid', weight: 2 },
-        { node: 'factory_gate', weight: 2 }
+        { node: 'noodle_door', weight: 2 },
+        { node: 'edge_sw', weight: 2 },
+        { node: 'edge_nw', weight: 2 }
       ]
     },
 
-    /* ---------- 4. 撑伞路人：从街口进出穿行，偶尔在面馆/桥头短停 ---------- */
+    /* ---------- 4. 撑伞路人 ×2 ---------- */
     {
       id: 'umbrella',
       name: '北街撑伞路人',
-      kind: 'human',
-      aiMode: 'poi_graph',
+      archetype: 'umbrella',
       sprite: 'assets/sprites/walk/umbrella_idle.png',
       idleSprite: 'assets/sprites/walk/umbrella_idle.png',
       frames: [
@@ -491,24 +558,20 @@ window.LINAN_MAP_DATA = {
       gaitSec: 0.65,
       shadowW: 0.44,
       startNode: 'north_jct',
-      spawnNodes: ['edge_north', 'edge_river_ne'],
-      enterHideNodes: ['edge_north', 'edge_river_ne', 'factory_gate'],
-      enterHideChance: { edge_north: 1.0, edge_river_ne: 1.0, factory_gate: 0.45 },
-      reenterSameShopChance: 0.7,
-      cooldownRange: [6.0, 15.0],
-      pauseRange: [2.0, 3.8],
+      spawnNodes: ['edge_north', 'edge_river_ne', 'edge_nw'],
+      enterChance: { factory_gate: 0.4, noodle_door: 0.5 },
       goals: [
-        { node: 'edge_north', weight: 4 },
+        { node: 'edge_north', weight: 3 },
         { node: 'edge_river_ne', weight: 3 },
+        { node: 'edge_nw', weight: 2 },
         { node: 'bridge_plaza', weight: 2 },
-        { node: 'north_west', weight: 1 }
+        { node: 'noodle_door', weight: 2 }
       ]
     },
     {
       id: 'umbrella_market',
       name: '南街撑伞路人',
-      kind: 'human',
-      aiMode: 'poi_graph',
+      archetype: 'umbrella',
       sprite: 'assets/sprites/walk/umbrella_idle.png',
       idleSprite: 'assets/sprites/walk/umbrella_idle.png',
       frames: [
@@ -525,26 +588,22 @@ window.LINAN_MAP_DATA = {
       shadowW: 0.42,
       filter: 'hue-rotate(24deg) saturate(0.68) brightness(0.91)',
       startNode: 'market_road',
-      initialDelay: 2.6,
-      spawnNodes: ['edge_se', 'edge_sw'],
-      enterHideNodes: ['edge_se', 'edge_sw', 'noodle_door'],
-      enterHideChance: { edge_se: 1.0, edge_sw: 1.0, noodle_door: 0.55 },
-      reenterSameShopChance: 0.75,
-      cooldownRange: [5.5, 14.5],
-      pauseRange: [1.8, 3.6],
+      initialDelay: 2.0,
+      spawnNodes: ['edge_se', 'edge_sw', 'edge_north'],
+      enterChance: { noodle_door: 0.55, market_door: 0.4 },
       goals: [
         { node: 'edge_sw', weight: 4 },
         { node: 'edge_se', weight: 4 },
-        { node: 'noodle_door', weight: 2 }
+        { node: 'noodle_door', weight: 2 },
+        { node: 'bridge_mid', weight: 1 }
       ]
     },
 
-    /* ---------- 5. 三只狸花猫：少走多坐（idle 停留 6–15 秒），偶尔在安全空旷石板地短距溜达 ---------- */
+    /* ---------- 5. 狸花猫 ×3（少走多坐 6–15s，压低亮度 0.84 消除贴纸感） ---------- */
     {
       id: 'cat',
       name: '桥东平地狸花猫',
-      kind: 'pet',
-      aiMode: 'pet_roam',
+      archetype: 'cat',
       sprite: 'assets/sprites/walk/cat_idle.png',
       idleSprite: 'assets/sprites/walk/cat_idle.png',
       frames: [
@@ -572,8 +631,7 @@ window.LINAN_MAP_DATA = {
     {
       id: 'cat_noodle_idle',
       name: '面馆门前空地狸花猫',
-      kind: 'pet',
-      aiMode: 'pet_roam',
+      archetype: 'cat',
       sprite: 'assets/sprites/walk/cat_idle.png',
       idleSprite: 'assets/sprites/walk/cat_idle.png',
       frames: [
@@ -602,8 +660,7 @@ window.LINAN_MAP_DATA = {
     {
       id: 'cat_oldhouse_idle',
       name: '旧屋院门前空地狸花猫',
-      kind: 'pet',
-      aiMode: 'pet_roam',
+      archetype: 'cat',
       sprite: 'assets/sprites/walk/cat_idle.png',
       idleSprite: 'assets/sprites/walk/cat_idle.png',
       frames: [
@@ -630,12 +687,11 @@ window.LINAN_MAP_DATA = {
       ]
     },
 
-    /* ---------- 6. 小黄狗：桥头与河边步道小范围活泼活动，停留短（2–5 秒） ---------- */
+    /* ---------- 6. 小黄狗 ×1（桥头与河边步道，停留短 2–5s，压低亮度 0.76） ---------- */
     {
       id: 'dog',
       name: '河岸散步小黄狗',
-      kind: 'pet',
-      aiMode: 'pet_roam',
+      archetype: 'dog',
       sprite: 'assets/sprites/walk/dog_idle.png',
       idleSprite: 'assets/sprites/walk/dog_idle.png',
       frames: [
